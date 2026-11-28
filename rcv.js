@@ -97,7 +97,7 @@
     if (!old) h += '<div class="iv-card" style="background:linear-gradient(135deg,#ecfdf5,#eff6ff)"><h3>➕ קבלה חדשה</h3><div class="iv-mut">משאית / משלוח אחד = קבלה אחת. בוחרים ספק, סוג התעודה שהגיעה עם הסחורה, ואם יש — את המספר שלה.</div>' +
       '<input class="iv-in" id="grSupQ" style="margin-top:10px;font-size:15px" placeholder="🔎 ספק — הקלידו חלק מהשם" autocomplete="off"><div class="gr-sup" id="grSupL"><div class="iv-mut" style="padding:10px">טוען ספקים…</div></div><div id="grOrd"></div>' +
       '<div class="gr-dt" id="grDt"><button type="button" data-t="delivery" class="on">📄 תעודת משלוח</button><button type="button" data-t="invoice">🧾 חשבונית</button></div>' +
-      '<div class="iv-row" style="margin-top:8px"><input class="iv-in" id="grDocNo" style="font-size:15px" inputmode="numeric" placeholder="מספר תעודת משלוח (לא חובה)"></div>' +
+      '<div class="iv-row" style="margin-top:8px"><input class="iv-in" id="grDocNo" style="font-size:15px" inputmode="numeric" placeholder="מספר תעודת משלוח (חובה)"></div>' +
       '<input class="iv-in" id="grNote" style="margin-top:8px;font-size:14px" placeholder="הערה (לא חובה)" maxlength="200">' +
       '<div class="iv-acts"><button class="iv-btn iv-pri" id="grNew" style="flex:1" disabled>פתיחת קבלה</button></div></div>';
     if (openD.length) h += '<div class="iv-h">🟢 קבלות פתוחות — אפשר להצטרף ולסרוק</div>' + openD.map(card).join('');
@@ -129,7 +129,7 @@
     $('grDt').querySelectorAll('[data-t]').forEach((b) => b.addEventListener('click', () => {
       docType = b.dataset.t;
       $('grDt').querySelectorAll('[data-t]').forEach((x) => x.classList.toggle('on', x === b));
-      $('grDocNo').placeholder = docType === 'invoice' ? 'מספר חשבונית (לא חובה)' : 'מספר תעודת משלוח (לא חובה)';
+      $('grDocNo').placeholder = docType === 'invoice' ? 'מספר חשבונית (חובה)' : 'מספר תעודת משלוח (חובה)';
     }));
     // 📝 the chosen supplier's sent orders: the delivery is received against one of them (or without an order)
     const orders = async () => {
@@ -163,6 +163,8 @@
     draw();
     $('grNew').onclick = async () => {
       if (!chosen) return say('בחרו ספק מהרשימה', 'err');
+      // 27/11 (the owner): the document number is required
+      if (!$('grDocNo').value.trim()) { say(docType === 'invoice' ? 'הקלידו את מספר החשבונית' : 'הקלידו את מספר תעודת המשלוח', 'err'); $('grDocNo').focus(); return; }
       const b = $('grNew'); b.disabled = true;
       const x = await api('rcvOpen', { supplier: chosen.code, supplierName: chosen.name, docType, docNo: $('grDocNo').value.trim(), note: $('grNote').value.trim(), orderId: ordSel || undefined });
       b.disabled = false;
