@@ -1,8 +1,8 @@
 // The system's version — shown by the help icon (about.js). On each release: update here and bump CACHE in sw.js.
 window.APP_VERSION = {
   name: 'סופרסטאר פלוס — פורטל עובדים',
-  version: '2.39.8',
-  date: '27/11/2026',
+  version: '2.39.9',
+  date: '30/11/2026',
   guides: { employee: 'https://www.superstar-plus.co.il/shifts-guide.pdf', manager: 'https://www.superstar-plus.co.il/manager-guide.pdf' },
   notes: [
     'קבלת סחורה: מספר תעודת המשלוח / החשבונית הוא עכשיו חובה — אי אפשר לפתוח קבלה בלעדיו',

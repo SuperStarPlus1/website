@@ -6152,9 +6152,10 @@ document.getElementById('saveBtn').addEventListener('click',async ()=>{
     }
     if(state.dirtyEmps){
       const r = await apiPost({ action:'saveEmployees', ...mgrAuth(), branch: effectiveBranch()||undefined,
+        // 30/11/2026: לוח הסידור מחזיק רק חלק מנתוני העובד (אין בו שם משתמש, מייל, דירוג, מחלקה ראשית, תאריך סיום, סיסמה) —
+        // שולחים רק את מה שיש בו; השרת משאיר כל שדה שלא נשלח כמו שהוא (פעם זה מחק את שמות המשתמש של כל העובדים)
         employees: state.employees.map(e=>({ name:e.name, dept:e.depts.join(', '), active:e.active!==false,
-          password:e.password||'', pin:e.pin||'', offDays:offDaysToStr(e.offDays), username:e.username||'', skills:e.skills||'', rating:e.rating||2, fixedShifts:e.fixedShifts||'', email:e.email||'', empNo:e.empNo||'', clockEmpNo:e.clockEmpNo||'', vacQuota:e.vacQuota||0, hourRate:e.hourRate||0, autoBreakDeduct:!!e.autoBreakDeduct, f101:e.f101||0, startDate:e.startDate||'', birthDate:e.birthDate||'', endDate:e.endDate||'', empType:e.empType||'שעתי', monthlyHours:e.monthlyHours||0, primaryDept:e.primaryDept||'',
-          vacBalance:e.vacBalance||0, sickBalance:e.sickBalance||0, vacationBalance:e.vacationBalance||0, branch:e.branch||effectiveBranch()||undefined })) });
+          offDays:offDaysToStr(e.offDays), skills:e.skills||'', fixedShifts:e.fixedShifts||'', branch:e.branch||effectiveBranch()||undefined })) });
       if(!r.ok) throw new Error(r.error||'שגיאה בשמירת עובדים');
       state.dirtyEmps=false;
       _empMgrCache = {}; // כדי שמסך "ניהול עובדים" לא יציג נתונים שהפכו ישנים אחרי השמירה הזו
