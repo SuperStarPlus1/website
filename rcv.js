@@ -121,7 +121,7 @@
       '<div class="iv-pills"><span>' + fmt(d.items) + ' פריטים</span><span>' + fmt(d.units) + ' יחידות</span>' + (d.people > 1 ? '<span>' + d.people + ' סורקים</span>' : '') +
       (d.unknown ? '<span style="background:#fef2f2;color:#b91c1c">⛔ ' + d.unknown + ' לא במגוון</span>' : '') + '</div>' +
       '<div class="iv-acts">' + (o ? '<button class="iv-btn iv-pri" data-go="' + d.id + '">▶ לסרוק לקבלה</button>' : '') + '<button class="iv-btn" data-sum="' + d.id + '">📊 סיכום וייצוא</button>' +
-      (L.admin ? '<button class="iv-btn" data-arc="' + d.id + '" data-back="' + (d.archived ? '1' : '0') + '" style="margin-inline-start:auto;color:#64748b">' + (d.archived ? '↩ החזרה מהארכיון' : '🗄 לארכיון') + '</button>' : '') + '</div></div>';
+      (true ? '<button class="iv-btn" data-arc="' + d.id + '" data-back="' + (d.archived ? '1' : '0') + '" style="margin-inline-start:auto;color:#64748b">' + (d.archived ? '↩ החזרה מהארכיון' : '🗄 לארכיון') + '</button>' : '') + '</div></div>';
   }
   async function supPicker() {
     let chosen = null, ordSel = 0, ordSeq = 0, docType = 'delivery';
@@ -404,7 +404,7 @@
       (red.length ? '<div class="iv-card gr-red" style="padding:12px 16px"><h3 style="color:#b91c1c">⛔ ' + red.length + ' פריטים לא במגוון</h3><div class="iv-mut">צריך להקים אותם בקומקס לפני הזנת החשבונית. הם לא נכנסים לקובץ לקומקס — אחרי ההקמה והעדכון הלילי הם יופיעו כרגילים, ואז מייצאים שוב.</div></div>' : '') + vsCard() +
       '<div class="iv-card"><h3>⬇ ייצוא</h3><div class="iv-mut">הקובץ לקומקס בתבנית של החשבוניות ("SAP מערכת"): מספר שורה, ברקוד, שם, כמות, (ריק), (ריק), מחיר — המחיר ריק בקבלת סחורה.</div>' +
       '<div class="iv-acts"><button class="iv-btn iv-pri" id="grXc">⬇ קובץ לקומקס</button><button class="iv-btn" id="grXf">⬇ דוח מלא</button>' +
-      (o ? '<button class="iv-btn" id="grGo">▶ להמשיך לסרוק</button><button class="iv-btn iv-ok" id="grClose">✓ סיום הקבלה</button>' : (sum.mgr ? '<button class="iv-btn" id="grReopen">↩ פתיחה מחדש</button>' : '')) + '</div></div>' +
+      (o ? '<button class="iv-btn" id="grGo">▶ להמשיך לסרוק</button><button class="iv-btn iv-ok" id="grClose">✓ סיום הקבלה</button>' : (true ? '<button class="iv-btn" id="grReopen">↩ פתיחה מחדש</button>' : '')) + '</div></div>' +
       '<div class="iv-card"><div class="iv-chips"><button data-f="all" class="on">הכול (' + R.length + ')</button><button data-f="red">⛔ לא במגוון (' + red.length + ')</button>' + (oth.length ? '<button data-f="oth">ספק אחר (' + oth.length + ')</button>' : '') + '</div>' +
       '<input class="iv-in" id="grQ" style="font-size:14px;padding:8px 10px" placeholder="🔎 חיפוש שם או ברקוד">' +
       '<div class="iv-wrap" style="margin-top:8px"><table class="iv-tbl" style="min-width:0"><thead><tr><th>פריט</th><th class="n">כמות</th><th class="n hide">שורות</th></tr></thead><tbody id="grRows"></tbody></table></div></div>';

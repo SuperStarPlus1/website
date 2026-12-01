@@ -129,7 +129,7 @@
         '<div class="iv-mut">👤 ' + e(d.created_by || '') + ' · ' + when(d.created_at) + (d.invoice_date ? ' · תאריך ' + e(d.invoice_date) : '') + '</div>' +
         '<div class="iv-pills"><span>' + d.pageCount + ' עמודים</span><span>' + d.lines + ' שורות</span>' + (d.total != null ? '<span>' + money(d.total) + '</span>' : '') + (d.receipt_id ? '<span>📥 מול קבלה</span>' : '') + '</div>' +
         '<div class="iv-acts"><button class="iv-btn ' + (d.status === 'draft' ? 'iv-pri' : '') + '" data-go="' + d.id + '">' + (d.status === 'draft' ? '▶ להמשיך' : '📄 פתיחה') + '</button>' +
-        (r.admin ? '<button class="iv-btn" data-arc="' + d.id + '" data-back="' + (d.archived ? '1' : '0') + '" style="margin-inline-start:auto;color:#64748b">' + (d.archived ? '↩ החזרה מהארכיון' : '🗄 לארכיון') + '</button>' : '') + '</div></div>';
+        (true ? '<button class="iv-btn" data-arc="' + d.id + '" data-back="' + (d.archived ? '1' : '0') + '" style="margin-inline-start:auto;color:#64748b">' + (d.archived ? '↩ החזרה מהארכיון' : '🗄 לארכיון') + '</button>' : '') + '</div></div>';
     }
   }
 
@@ -425,7 +425,7 @@
     const s = stats(), metaMissing = !D.supplier_name || !D.invoice_no || !D.invoice_date;
     if (ro()) {
       box.innerHTML = '<h3>✓ החשבונית הסתיימה</h3><div class="iv-mut">' + (D.done_by ? 'על ידי ' + e(D.done_by) + ' · ' + when(D.done_at) : '') + '</div>' +
-        '<div class="iv-acts"><button class="iv-btn iv-pri" id="icX1">⬇ קובץ לקומקס</button>' + (D.mgr ? '<button class="iv-btn" id="icReopen">↩ פתיחה מחדש</button>' : '') + '</div>';
+        '<div class="iv-acts"><button class="iv-btn iv-pri" id="icX1">⬇ קובץ לקומקס</button>' + (true ? '<button class="iv-btn" id="icReopen">↩ פתיחה מחדש</button>' : '') + '</div>';
       $('icX1').onclick = xlsx;
       if ($('icReopen')) $('icReopen').onclick = async (ev) => { const b = ev.currentTarget; if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'לפתוח מחדש? לחצו שוב'; return; } const x = await api('icDone', { docId: D.id, reopen: true }); if (!x.ok) return say(x.error, 'err'); showDoc(D.id); };
       return;

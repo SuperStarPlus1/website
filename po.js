@@ -114,7 +114,7 @@
       '<div class="iv-mut">👤 ' + e(d.opened_by || '') + ' · נפתחה ' + when(d.opened_at) + (d.sent_at ? ' · נשלחה ' + when(d.sent_at) : '') + (d.received_at ? ' · התקבלה ' + when(d.received_at) : '') + (d.note ? ' · ' + e(d.note) : '') + '</div>' +
       '<div class="iv-pills"><span>' + fmt(d.items) + ' פריטים</span><span>' + fmt(d.units) + ' יחידות</span>' + (d.new_items ? '<span style="background:#f5f3ff;color:#6d28d9">🆕 ' + d.new_items + ' פריטים חדשים</span>' : '') + '</div>' +
       '<div class="iv-acts">' + (d.status === 'open' ? '<button class="iv-btn iv-pri" data-go="' + d.id + '">▶ להוסיף פריטים</button>' : '') + '<button class="iv-btn" data-sum="' + d.id + '">📊 סיכום ושליחה</button>' +
-      (L.admin ? '<button class="iv-btn" data-arc="' + d.id + '" data-back="' + (d.archived ? '1' : '0') + '" style="margin-inline-start:auto;color:#64748b">' + (d.archived ? '↩ החזרה מהארכיון' : '🗄 לארכיון') + '</button>' : '') + '</div></div>';
+      (true ? '<button class="iv-btn" data-arc="' + d.id + '" data-back="' + (d.archived ? '1' : '0') + '" style="margin-inline-start:auto;color:#64748b">' + (d.archived ? '↩ החזרה מהארכיון' : '🗄 לארכיון') + '</button>' : '') + '</div></div>';
   }
   async function supPicker() {
     let chosen = null;
@@ -390,7 +390,7 @@
       (d.status === 'open' ? '<div class="iv-mut">ההזמנה עוד בהכנה. בסיום היא ננעלת, ואז שולחים לספק.</div><div class="iv-acts"><button class="iv-btn" id="poGo">▶ להוסיף פריטים</button><button class="iv-btn iv-ok" id="poSend2">📤 סיום ושליחת ההזמנה</button></div>'
         : '<div class="iv-mut">לספק: רשימת הפריטים כהודעה (וואטסאפ / מייל) או כקובץ. לקומקס: בתבנית של החשבוניות ("SAP מערכת") — המחיר ריק, רק פריטים מהקטלוג.</div>' +
           '<div class="iv-acts"><button class="iv-btn iv-pri" id="poShare">📤 שליחה לספק</button><button class="iv-btn" id="poXs">⬇ קובץ לספק</button><button class="iv-btn" id="poXc">⬇ קובץ לקומקס</button><button class="iv-btn" id="poXf">⬇ דוח מלא</button>' +
-          (d.status === 'sent' && sum.mgr ? '<button class="iv-btn" id="poReopen">↩ פתיחה מחדש</button>' : '') + '</div>') + '</div>' +
+          (d.status === 'sent' ? '<button class="iv-btn" id="poReopen">↩ פתיחה מחדש</button>' : '') + '</div>') + '</div>' +
       '<div class="iv-card"><input class="iv-in" id="poQ" style="font-size:14px;padding:8px 10px" placeholder="🔎 חיפוש שם או ברקוד">' +
       '<div class="iv-wrap" style="margin-top:8px"><table class="iv-tbl" style="min-width:0"><thead><tr><th>פריט</th><th class="n">כמות</th></tr></thead><tbody id="poRows"></tbody></table></div></div>';
     $('poBody').innerHTML = h;
