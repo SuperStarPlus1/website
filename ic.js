@@ -184,7 +184,8 @@
       (D.ai_supplier && D.ai_supplier !== D.supplier_name ? '<div class="iv-mut" style="margin-top:6px">נקרא מהחשבונית: ' + e(D.ai_supplier) + (D.supplier ? '' : ' — לא נמצא ספק תואם בקומקס, אפשר לתקן את השם') + '</div>' : '') +
       '<label class="ic-opt"><input type="checkbox" id="icO1"' + (opts.priceFromTotal ? ' checked' : '') + (ro() ? ' disabled' : '') + '>מחיר ליחידה = סה"כ שורה ÷ כמות (מנטרל הנחות שורה)</label>' +
       '<label class="ic-opt"><input type="checkbox" id="icO2"' + (opts.packMode ? ' checked' : '') + (ro() ? ' disabled' : '') + '>הכמות במארזים (כמות × יחידות במארז)</label>' +
-      '<label class="ic-opt"><input type="checkbox" id="icO3"' + (opts.vatIncluded ? ' checked' : '') + (ro() ? ' disabled' : '') + '>המחירים כוללים מע"מ (הייצוא יוריד מע"מ ' + (opts.vatRate || 18) + '%)</label></div>';
+      '<label class="ic-opt"><input type="checkbox" id="icO3"' + (opts.vatIncluded ? ' checked' : '') + (ro() ? ' disabled' : '') + '>המחירים כוללים מע"מ (הייצוא יוריד מע"מ ' + (opts.vatRate || 18) + '%)</label>' +
+      (opts.fromSup && !opts.byUser && !ro() ? '<div class="iv-mut" id="icOFrom" style="margin-top:4px">✓ הסימונים כמו בפעם האחרונה אצל הספק הזה (' + e(opts.fromNo || '') + ') — אפשר לשנות</div>' : '') + '</div>';
     // checks
     h += '<div id="icBans">' + bans(st) + '</div>';
     // receipt
@@ -205,7 +206,7 @@
       zone.ondrop = (ev) => { ev.preventDefault(); const fs = [...((ev.dataTransfer && ev.dataTransfer.files) || [])].filter((f) => isPdf(f) || /^image\//.test(f.type)); if (fs.length) send(fs); else say('גררו קובץ PDF או תמונה', 'err'); };
       $('icAdd').onclick = () => { rows.push({ id: rid(), barcode: '', name: '', qty: '', price: '', total: '', pack: '1', promo: false, known: false }); drawRows(); queue(); };
       $('icBody').querySelectorAll('[data-f]').forEach((i) => i.addEventListener('input', () => { D[i.dataset.f] = i.value; if (i.dataset.f === 'supplier_name') D.supplier = null; queue(true); refresh(); }));
-      [['icO1', 'priceFromTotal'], ['icO2', 'packMode'], ['icO3', 'vatIncluded']].forEach(([id, k]) => $(id).addEventListener('change', () => { opts[k] = $(id).checked; if (k === 'vatIncluded') vatAuto = true; queue(); refresh(); drawRows(); }));
+      [['icO1', 'priceFromTotal'], ['icO2', 'packMode'], ['icO3', 'vatIncluded']].forEach(([id, k]) => $(id).addEventListener('change', () => { opts[k] = $(id).checked; opts.byUser = true; if ($('icOFrom')) $('icOFrom').remove(); if (k === 'vatIncluded') vatAuto = true; queue(); refresh(); drawRows(); }));
     }
     if ($('icSupBtn')) $('icSupBtn').onclick = supPick;
     if (!ro()) $('icDt').querySelectorAll('[data-t]').forEach((b) => b.addEventListener('click', async () => {
