@@ -287,11 +287,17 @@
     let h;
     if (item.known) h = '<div class="iv-item k"><div class="iv-head">' + (item.img ? pic(item.barcode, 96) : '') + '<div><div class="nm">' + e(item.name) + '</div><div class="bc">' + e(item.barcode) + '</div></div></div>' + (item.alt ? '<div class="gr-soft" style="background:#e0f2fe;color:#075985">🔗 נסרק ברקוד נוסף ' + e(item.alt) + ' — נרשם תחת הברקוד הראשי בקומקס</div>' : '') +
       (item.archived ? '<div class="gr-soft">🗄 הפריט בארכיון בקומקס</div>' : '') + (item.otherSupplier ? '<div class="gr-soft">ℹ בקומקס הפריט רשום אצל ספק אחר: ' + e(item.otherSupplier) + '</div>' : '') + seen;
-    else h = '<div class="iv-item po-new"><div class="nm">🆕 פריט לא בקטלוג</div>' + big(item.barcode) + conf +
+    else {
+      // 2/12/2026 (the owner): the name from CHP and the photo from pricez, by the barcode — the person checks and can change
+      const wn = webName(item.web);
+      h = '<div class="iv-item po-new"><div class="nm">🆕 פריט לא בקטלוג</div><div id="poWebImg">' + webPic(item.web) + '</div>' +
+      big(item.barcode) + conf +
+      '<div class="iv-mut" id="poWebMsg" style="margin-top:6px">' + (pv.name ? '' : wn ? webSrc(item.web) : item.web && item.web.pending ? '🔎 מחפש את המוצר ברשת לפי הברקוד… (עד חצי דקה — אפשר להמשיך להקליד)' : '') + '</div>' +
       '<label class="po-chk"><input type="checkbox" id="poIsNew"' + (pv.name ? ' checked' : '') + '>🆕 זה פריט חדש (חובה לסמן)</label>' +
-      '<input class="iv-in" id="poNewName" style="margin-top:8px;font-size:15px" placeholder="שם המוצר — למשל: במבה 80 גרם אסם" maxlength="120" value="' + e(pv.name || '') + '">' +
+      '<input class="iv-in" id="poNewName" style="margin-top:8px;font-size:15px" placeholder="שם המוצר — למשל: במבה 80 גרם אסם" maxlength="120" value="' + e(pv.name || wn || '') + '">' +
       '<input class="iv-in" id="poPrice" style="margin-top:8px;font-size:16px" inputmode="decimal" placeholder="מחיר מוסכם ליחידה (₪)" autocomplete="off" value="' + e(pv.price || '') + '">' +
       '<div class="po-vat"><button type="button" data-vat="0"' + (vat === false ? ' class="on"' : '') + '>לפני מע"מ</button><button type="button" data-vat="1"' + (vat === true ? ' class="on"' : '') + '>כולל מע"מ</button></div>' + seen;
+    }
     h += '<input class="iv-in iv-qty" id="poQty" inputmode="decimal" enterkeyhint="done" placeholder="כמות" autocomplete="off" style="margin-top:10px">' +
       '<div class="iv-quick">' + [1, 6, 12, 24, 48].map((n) => '<button type="button" data-q="' + n + '">' + n + '</button>').join('') + '</div>' +
       '<input class="iv-in" id="poNote2" style="margin-top:8px;font-size:14px;padding:9px 10px;display:none" placeholder="הערה (לא חובה)" maxlength="200">' +
@@ -308,11 +314,28 @@
       if (a && a.id === 'poPrice') return $('poQty').focus();
       save();
     });
-    if ($('poConf')) $('poConf').focus(); else if (!item.known && !pv.name) $('poNewName').focus(); else $('poQty').focus();
+    if ($('poConf')) $('poConf').focus(); else if (!item.known && !pv.name && !webName(item.web)) $('poNewName').focus(); else if (!item.known && !pv.name) $('poPrice').focus(); else $('poQty').focus();
     $('poItem').querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => { $('poQty').value = b.dataset.q; $('poQty').focus(); }));
     $('poNoteBtn').onclick = () => { $('poNote2').style.display = ''; $('poNoteBtn').remove(); $('poNote2').focus(); };
     $('poSkip').onclick = next;
+    // 2/12: CHP / pricez did not find it all — the web search (AI) fills what is missing, unless someone typed a name already
+    if (!item.known && item.web && item.web.pending && !pv.name) {
+      const it0 = item, typed0 = $('poNewName').value;
+      api('poWeb', { barcode: item.barcode }).then((x) => {
+        if (item !== it0 || !$('poNewName')) return;
+        const w = x && x.ok ? x.web : null, wn = webName(w);
+        if (w && w.img && !it0.web.img) $('poWebImg').innerHTML = webPic(w);
+        const untouched = $('poNewName').value === typed0;
+        if (wn && untouched) $('poNewName').value = wn;
+        $('poWebMsg').innerHTML = wn && untouched ? webSrc(w) : wn ? '🌐 נמצא ברשת: ' + e(wn) : (w && w.img ? '' : '🔎 המוצר לא נמצא ברשת — כתבו את השם');
+        it0.web = w || it0.web;
+      }).catch(() => {});
+    }
   }
+  // the name / photo found on the web for a new item (2/12)
+  function webName(w) { return w && w.name ? (w.name + (w.maker && !w.name.includes(w.maker) ? ' ' + w.maker : '')).slice(0, 120) : ''; }
+  function webSrc(w) { return '🌐 השם נמצא ' + (w.src === 'ai' ? 'בחיפוש ברשת' : 'באתר CHP') + ' לפי הברקוד — בדקו ותקנו אם צריך'; }
+  function webPic(w) { return w && w.img ? '<img src="' + e(w.img) + '" alt="" referrerpolicy="no-referrer" style="display:block;max-width:140px;max-height:140px;margin:6px auto;border-radius:10px;background:#fff" onerror="this.remove()">' : ''; }
   function next() {
     item = null; $('poItem').innerHTML = ''; $('poBc').value = '';
     if (camWanted) cam(); else if (fine()) $('poBc').focus();
