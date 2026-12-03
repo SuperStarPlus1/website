@@ -318,11 +318,13 @@
     if (item.offline) h = '<div class="iv-item u"><div class="nm">📡 אין חיבור — לא בדקתי במגוון</div>' + big(code) + '<div class="iv-mut">הכמות תישמר בטלפון ותישלח כשיחזור החיבור. כדאי לכתוב בהערות את שם המוצר.</div>' + conf;
     else if (item.known) h = '<div class="iv-item k"><div class="iv-head">' + (item.img ? pic(item.barcode, 96) : '') + '<div><div class="nm">' + e(item.name) + '</div><div class="bc">' + e(item.barcode) + '</div></div></div>' + (item.alt ? '<div class="gr-soft" style="background:#e0f2fe;color:#075985">🔗 נסרק ברקוד נוסף ' + e(item.alt) + ' — נרשם תחת הברקוד הראשי בקומקס</div>' : '') +
       (item.archived ? '<div class="gr-soft">🗄 הפריט בארכיון בקומקס</div>' : '') + (item.otherSupplier ? '<div class="gr-soft">ℹ בקומקס הפריט רשום אצל ספק אחר: ' + e(item.otherSupplier) + '</div>' : '') + seen;
-    else h = '<div class="iv-item gr-red"><div class="nm">⛔ לא במגוון</div><span class="gr-tag">להקים בקומקס לפני הזנת החשבונית</span>' + big(item.barcode) + conf +
-      '<div class="iv-warn" style="color:#b91c1c">כתבו את שם המוצר (שם, גודל, יצרן) — חובה. הפריט ייקלט כרגיל.</div>' + seen;
+    // 3/12/2026 (the owner: "the order's fix — also in receiving"): the name from CHP and the photo from pricez, by the barcode
+    else h = '<div class="iv-item gr-red"><div class="nm">⛔ לא במגוון</div><span class="gr-tag">להקים בקומקס לפני הזנת החשבונית</span><div id="grWebImg">' + webPic(item.web) + '</div>' + big(item.barcode) + conf +
+      '<div class="iv-warn" style="color:#b91c1c">כתבו את שם המוצר (שם, גודל, יצרן) — חובה. הפריט ייקלט כרגיל.</div>' +
+      '<div class="iv-mut" id="grWebMsg" style="margin-top:6px">' + (item.ordName ? '' : webName(item.web) ? webSrc(item.web) : item.web && item.web.pending ? '🔎 מחפש את המוצר ברשת לפי הברקוד… (עד חצי דקה — אפשר להמשיך להקליד)' : '') + '</div>' + seen;
     h += '<input class="iv-in iv-qty" id="grQty" inputmode="decimal" enterkeyhint="done" placeholder="כמות" autocomplete="off">' +
       '<div class="iv-quick">' + [1, 6, 12, 24, 48].map((n) => '<button type="button" data-q="' + n + '">' + n + '</button>').join('') + '</div>' +
-      '<input class="iv-in" id="grNote2" style="margin-top:8px;font-size:14px;padding:9px 10px' + (item.known ? ';display:none' : ';border-color:#ef4444') + '" placeholder="' + (item.known ? 'הערה (לא חובה)' : 'שם המוצר — למשל: במבה 80 גרם אסם') + '" maxlength="200" value="' + e(!item.known && item.ordName ? item.ordName : '') + '">' +
+      '<input class="iv-in" id="grNote2" style="margin-top:8px;font-size:14px;padding:9px 10px' + (item.known ? ';display:none' : ';border-color:#ef4444') + '" placeholder="' + (item.known ? 'הערה (לא חובה)' : 'שם המוצר — למשל: במבה 80 גרם אסם') + '" maxlength="200" value="' + e(!item.known ? item.ordName || webName(item.web) : '') + '">' +
       '<div class="iv-acts">' + (item.known ? '<button type="button" class="iv-btn" id="grNoteBtn" style="font-size:13px">+ הערה</button>' : '') +
       '<button type="submit" class="iv-btn iv-ok" style="flex:1;font-size:16px">✓ שמירה</button><button type="button" class="iv-btn" id="grSkip">ביטול</button></div></div>';
     $('grItem').innerHTML = '<form id="grItemF" action="#" autocomplete="off">' + h + '</form>';
@@ -337,7 +339,24 @@
     $('grItem').querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => { $('grQty').value = b.dataset.q; $('grQty').focus(); }));
     if ($('grNoteBtn')) $('grNoteBtn').onclick = () => { $('grNote2').style.display = ''; $('grNoteBtn').remove(); $('grNote2').focus(); };
     $('grSkip').onclick = next;
+    // 3/12: CHP / pricez did not find it all — the web search (AI) fills what is missing, unless someone typed a name already
+    if (!item.known && !item.offline && item.web && item.web.pending && !item.ordName) {
+      const it0 = item, typed0 = $('grNote2').value;
+      api('poWeb', { barcode: item.barcode }).then((x) => {
+        if (item !== it0 || !$('grNote2')) return;
+        const w = x && x.ok ? x.web : null, wn = webName(w);
+        if (w && w.img && !it0.web.img) $('grWebImg').innerHTML = webPic(w);
+        const untouched = $('grNote2').value === typed0;
+        if (wn && untouched) $('grNote2').value = wn;
+        $('grWebMsg').innerHTML = wn && untouched ? webSrc(w) : wn ? '🌐 נמצא ברשת: ' + e(wn) : (w && w.img ? '' : '🔎 המוצר לא נמצא ברשת — כתבו את השם');
+        it0.web = w || it0.web;
+      }).catch(() => {});
+    }
   }
+  // the name / photo found on the web for an item not in the assortment (3/12, as in po.js)
+  function webName(w) { return w && w.name ? (w.name + (w.maker && !w.name.includes(w.maker) ? ' ' + w.maker : '')).slice(0, 120) : ''; }
+  function webSrc(w) { return '🌐 השם נמצא ' + (w.src === 'ai' ? 'בחיפוש ברשת' : 'באתר CHP') + ' לפי הברקוד — בדקו ותקנו אם צריך'; }
+  function webPic(w) { return w && w.img ? '<img src="' + e(w.img) + '" alt="" referrerpolicy="no-referrer" style="display:block;max-width:140px;max-height:140px;margin:6px auto;border-radius:10px;background:#fff" onerror="this.remove()">' : ''; }
   function next() {
     item = null; $('grItem').innerHTML = ''; $('grBc').value = '';
     if (camWanted) cam(); else if (fine()) $('grBc').focus();

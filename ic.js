@@ -52,7 +52,7 @@
   const unitOut = (r, o) => { const b = unitBase(r, o); if (!isFinite(b)) return NaN; const v = o.vatIncluded ? b / (1 + (o.vatRate || 18) / 100) : b; return Math.round(v * 100) / 100; };
   const isInt = (v) => { const n = toNum(v); return isFinite(n) && Math.abs(n - Math.round(n)) < 0.005; };
 
-  let view = 'list', D = null, rows = [], opts = {}, links = [], receipts = [], received = null, saveT = null, busy = false, ACC = null, vatAuto = false, rFilter = 'all';
+  let view = 'list', D = null, rows = [], opts = {}, links = [], receipts = [], received = null, webMap = {}, saveT = null, busy = false, ACC = null, vatAuto = false, rFilter = 'all';
 
   document.head.insertAdjacentHTML('beforeend', '<style>' +
     '#icOv{position:fixed;inset:0;z-index:9000;background:#eef2f7;overflow:auto;direction:rtl;font-family:inherit;color:#0f172a}#icOv.hidden{display:none}' +
@@ -158,10 +158,46 @@
     const r = await api('icGet', { docId: id });
     if (view !== 'doc') return;
     if (!r.ok) { $('icBody').innerHTML = '<div class="iv-card">' + e(r.error) + '</div>'; return; }
-    D = r.doc; rows = D.rows || []; opts = Object.assign({ vatRate: 18 }, D.opts || {}); links = r.links || []; receipts = r.receipts || []; received = r.received; D.mgr = r.mgr; D.equiv = r.equiv || [];
+    D = r.doc; rows = D.rows || []; opts = Object.assign({ vatRate: 18 }, D.opts || {}); links = r.links || []; receipts = r.receipts || []; received = r.received; D.mgr = r.mgr; D.equiv = r.equiv || []; webMap = r.web || {};
     vatAuto = !!(D.opts && 'vatIncluded' in D.opts);
     draw();
     if (fresh && !links.length) setTimeout(() => $('icShot') && $('icShot').click(), 50);
+    webAsk();
+  }
+  // 3/12/2026 (the owner: "the order's fix — also in the invoice"): an item not in Comax — the name from CHP and the photo
+  // from pricez by the barcode (icGet); what is missing is asked from the web search (poWeb, the AI — one at a time);
+  // the store PC saves the photo to the Dropbox catalog folder
+  const webAsked = new Set();
+  async function webAsk() {
+    const d0 = D;
+    for (const bc of Object.keys(webMap)) {
+      const w0 = webMap[bc];
+      if (!w0 || !w0.pending || webAsked.has(bc)) continue;
+      webAsked.add(bc);
+      const x = await api('poWeb', { barcode: bc });
+      if (D !== d0 || view !== 'doc') return;
+      webMap[bc] = x && x.ok && x.web ? x.web : Object.assign(w0, { pending: false });
+      // only this barcode's rows' box — what is being typed elsewhere keeps its focus
+      const a = document.activeElement;
+      if (!a || !a.closest || !a.closest('#icRows')) drawRows();
+      else rows.filter((r) => !r.known && String(r.barcode).replace(/\D/g, '') === bc).forEach((r) => {
+        const el = document.querySelector('.ic-row[data-id="' + r.id + '"]'), old = el && el.querySelector('.ic-web');
+        if (!old) return;
+        old.outerHTML = webBox(r);
+        const wb = el.querySelector('[data-web]');
+        if (wb) wb.onclick = () => { r.name = webName(webMap[bc]); r.catName = null; queue(); drawRows(); };
+      });
+    }
+  }
+  const webName = (w) => (w && w.name ? (w.name + (w.maker && !w.name.includes(w.maker) ? ' ' + w.maker : '')).slice(0, 120) : '');
+  function webBox(r) {
+    const w = webMap[String(r.barcode).replace(/\D/g, '')];
+    if (!w) return '';
+    const wn = webName(w), same = wn && String(r.name || '').trim() === wn;
+    return '<div class="ic-web" style="display:flex;gap:8px;align-items:center;margin-top:6px;font-size:13px;color:#475569">' +
+      (w.img ? '<img src="' + e(w.img) + '" alt="" referrerpolicy="no-referrer" style="width:56px;height:56px;object-fit:contain;border-radius:8px;background:#fff;flex:none" onerror="this.remove()">' : '') +
+      '<div style="flex:1">' + (wn ? '🌐 ' + (w.src === 'ai' ? 'נמצא ברשת' : 'באתר CHP') + ': <b>' + e(wn) + '</b>' + (same || ro() ? '' : ' <button type="button" data-web style="font-size:12px;padding:3px 8px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;cursor:pointer">להשתמש בשם הזה</button>')
+        : w.pending ? '🔎 מחפש את המוצר ברשת לפי הברקוד…' : w.img ? '' : '🔎 המוצר לא נמצא ברשת') + '</div></div>';
   }
   const ro = () => D && D.status !== 'draft';
   // 25/11 (the owner): the scanned paper is an invoice or a delivery note — the reading guesses, the person decides
@@ -287,7 +323,7 @@
       if (r.archivedItem) tags.push(['בארכיון בקומקס', '#f1f5f9', '#475569']);
       return '<div class="ic-row' + (r.known ? '' : ' nw') + '" data-id="' + e(r.id) + '"><div class="top"><input class="bc" data-k="barcode" value="' + e(r.barcode) + '" inputmode="numeric" placeholder="ברקוד"' + dis + '>' +
         (ro() ? '' : '<button data-promo' + (r.promo ? ' class="on"' : '') + '>מבצע</button><button data-del>✕</button>') + '</div>' +
-        '<input data-k="name" value="' + e(r.known && r.catName ? r.catName : r.name) + '" placeholder="שם" style="margin-top:6px"' + dis + (r.known && r.catName ? ' title="השם מהקטלוג"' : '') + '>' +
+        '<input data-k="name" value="' + e(r.known && r.catName ? r.catName : r.name) + '" placeholder="שם" style="margin-top:6px"' + dis + (r.known && r.catName ? ' title="השם מהקטלוג"' : '') + '>' + (r.known ? '' : webBox(r)) +
         '<div class="g' + (o.packMode ? ' p4' : '') + '"><div><small>כמות</small><input data-k="qty" value="' + e(r.qty) + '" inputmode="decimal"' + dis + '></div>' + (o.packMode ? '<div><small>במארז</small><input data-k="pack" value="' + e(r.pack) + '" inputmode="numeric"' + dis + '></div>' : '') +
         '<div><small>מחיר ליח׳</small><input data-k="price" value="' + e(r.price) + '" inputmode="decimal"' + dis + '></div><div><small>סה"כ שורה</small><input data-k="total" value="' + e(r.total) + '" inputmode="decimal"' + dis + '></div></div>' +
         '<div class="tags"><span style="background:#f1f5f9;color:#0f172a">לקומקס: ' + fmt(q) + ' × ' + money(u) + '</span>' + tags.map((t) => '<span style="background:' + t[1] + ';color:' + t[2] + '">' + t[0] + '</span>').join('') + '</div></div>';
@@ -301,6 +337,8 @@
         if (i.dataset.k === 'barcode') { r.known = false; r.suffix = 0; r.recheck = true; }
         queue(); refresh();
       }));
+      const wb = el.querySelector('[data-web]');
+      if (wb) wb.onclick = () => { r.name = webName(webMap[String(r.barcode).replace(/\D/g, '')]); r.catName = null; queue(); drawRows(); };
       el.querySelector('[data-promo]').onclick = () => { r.promo = !r.promo; queue(); refresh(); drawRows(); };
       el.querySelector('[data-del]').onclick = (ev) => { const b = ev.currentTarget; if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'למחוק?'; b.style.background = '#dc2626'; b.style.color = '#fff'; return; } rows = rows.filter((x) => x !== r); queue(); refresh(); drawRows(); };
     });
@@ -479,7 +517,8 @@
           const s = srv.get(row.id); if (!s || !row.recheck || String(s.barcode).replace(/\D/g, '').slice(-String(row.barcode).replace(/\D/g, '').length) !== String(row.barcode).replace(/\D/g, '')) continue;
           Object.assign(row, { barcode: s.barcode, known: s.known, catName: s.catName, salePrice: s.salePrice, cost: s.cost, suffix: s.suffix, archivedItem: s.archivedItem, recheck: false });
         }
-        drawRows(); refresh();
+        Object.assign(webMap, r.web || {});
+        drawRows(); refresh(); webAsk();
       }
     }
   }
