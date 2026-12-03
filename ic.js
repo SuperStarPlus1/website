@@ -528,7 +528,7 @@
     clearTimeout(saveT);
     if (!dirty || !D || ro()) return;
     dirty = false;
-    const body = { docId: D.id, rows: rows.map((r) => ({ id: r.id, barcode: r.barcode, raw: r.raw, name: r.known && r.catName ? r.catName : r.name, qty: r.qty, price: r.price, total: r.total, pack: r.pack, promo: r.promo, page: r.page, orig: r.orig || '', webOff: !!r.webOff })), opts };
+    const body = { docId: D.id, rows: rows.map((r) => ({ id: r.id, barcode: r.barcode, raw: r.raw, name: r.known && r.catName ? r.catName : r.name, qty: r.qty, price: r.price, total: r.total, pack: r.pack, promo: r.promo, page: r.page, orig: r.orig || '', webOff: !!r.webOff, ln: r.ln })), opts };
     if (metaDirty) { Object.assign(body, { supplier_name: D.supplier_name, invoice_no: D.invoice_no, invoice_date: D.invoice_date, subtotal: D.subtotal, vat: D.vat, total: D.total, supplier: D.supplier || null }); metaDirty = false; }
     const x = await api('icSave', body);
     if (!x.ok) { dirty = true; say(x.error || 'השמירה נכשלה — אנסה שוב', 'err'); saveT = setTimeout(flushSave, 8000); }
@@ -591,6 +591,8 @@
     let added = 0, fails = 0;
     // every file → its pages (a PDF: one per page; an image: itself)
     const pages = [];
+    // 3/12 (the owner: "the paper's order"): several files picked together come in any order — by name (page1, page2, … page10)
+    files = files.slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true }));
     for (const f of files) {
       if (!isPdf(f)) { pages.push(f); continue; }
       prog('⏳ מפצל את ' + e(f.name || 'הקובץ') + ' לעמודים…');
