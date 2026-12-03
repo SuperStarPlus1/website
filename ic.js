@@ -52,7 +52,7 @@
   const unitOut = (r, o) => { const b = unitBase(r, o); if (!isFinite(b)) return NaN; const v = o.vatIncluded ? b / (1 + (o.vatRate || 18) / 100) : b; return Math.round(v * 100) / 100; };
   const isInt = (v) => { const n = toNum(v); return isFinite(n) && Math.abs(n - Math.round(n)) < 0.005; };
 
-  let view = 'list', D = null, rows = [], opts = {}, links = [], receipts = [], received = null, webMap = {}, saveT = null, busy = false, ACC = null, vatAuto = false, rFilter = 'all';
+  let view = 'list', D = null, rows = [], opts = {}, links = [], receipts = [], received = null, webMap = {}, saveT = null, busy = false, busyDoc = 0, ACC = null, vatAuto = false, rFilter = 'all';
 
   document.head.insertAdjacentHTML('beforeend', '<style>' +
     '#icOv{position:fixed;inset:0;z-index:9000;background:#eef2f7;overflow:auto;direction:rtl;font-family:inherit;color:#0f172a}#icOv.hidden{display:none}' +
@@ -583,10 +583,13 @@
     return out;
   }
   async function send(files) {
-    if (busy) return;
-    busy = true;
+    if (busy) { say('עדיין קורא עמודים של חשבונית #' + busyDoc + ' — חכו שיסתיים', 'err'); return; }
+    // 3/12 (the owner, Diplomat's invoice): every page goes to the invoice the upload STARTED in — opening another invoice
+    // meanwhile sent the rest of the pages to it (#34 got pages 1-3, #35 pages 4-9)
+    const docId = D.id;
+    busy = true; busyDoc = docId;
     await flushSave();
-    const prog = (t) => { if ($('icProg')) $('icProg').innerHTML = t; };
+    const prog = (t) => { if ($('icProg') && D && D.id === docId) $('icProg').innerHTML = t; };
     ['icShot', 'icGal'].forEach((id) => { if ($(id)) $(id).disabled = true; });
     let added = 0, fails = 0;
     // every file → its pages (a PDF: one per page; an image: itself)
@@ -604,13 +607,13 @@
       try {
         const p = await shrink(pages[i]);
         if (p.data.length > 8e6) { fails++; say('עמוד ' + (i + 1) + ' גדול מדי (מעל 6MB) — סרקו ברזולוציה נמוכה יותר או צלמו אותו', 'err'); continue; }
-        const x = await api('icPage', { docId: D.id, ...p });
+        const x = await api('icPage', { docId, ...p });
         if (x.ok) added += x.added; else { fails++; say(x.error, 'err'); }
       } catch (_) { fails++; say('לא הצלחתי לקרוא את הקובץ', 'err'); }
     }
-    busy = false;
-    say(fails ? 'נקראו ' + added + ' שורות; ' + fails + ' עמודים נכשלו' : '✓ נקראו ' + added + ' שורות');
-    if (view === 'doc') showDoc(D.id);
+    busy = false; busyDoc = 0;
+    say((fails ? 'נקראו ' + added + ' שורות; ' + fails + ' עמודים נכשלו' : '✓ נקראו ' + added + ' שורות') + (D && D.id === docId ? '' : ' (בחשבונית #' + docId + ')'), fails ? 'err' : undefined);
+    if (view === 'doc' && D && D.id === docId) showDoc(docId);
   }
 
   /* ================= the menu items (only who may) ================= */

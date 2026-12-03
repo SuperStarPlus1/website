@@ -420,7 +420,7 @@
       (o ? '<div class="iv-warn" style="font-size:13px">הקבלה עדיין פתוחה — מה שייסרק מעכשיו לא נכלל כאן.</div>' : '') + '</div>' +
       '<div class="iv-kpis"><div class="iv-kpi"><b>' + fmt(R.length) + '</b><span>פריטים</span></div><div class="iv-kpi"><b>' + fmt(units) + '</b><span>יחידות</span></div>' +
       '<div class="iv-kpi"><b style="color:' + (red.length ? '#b91c1c' : '#16a34a') + '">' + red.length + '</b><span>לא במגוון</span></div><div class="iv-kpi"><b>' + oth.length + '</b><span>רשומים אצל ספק אחר</span></div></div>' +
-      (red.length ? '<div class="iv-card gr-red" style="padding:12px 16px"><h3 style="color:#b91c1c">⛔ ' + red.length + ' פריטים לא במגוון</h3><div class="iv-mut">צריך להקים אותם בקומקס לפני הזנת החשבונית. הם לא נכנסים לקובץ לקומקס — אחרי ההקמה והעדכון הלילי הם יופיעו כרגילים, ואז מייצאים שוב.</div></div>' : '') + vsCard() +
+      (red.length ? '<div class="iv-card gr-red" style="padding:12px 16px"><h3 style="color:#b91c1c">⛔ ' + red.length + ' פריטים לא במגוון</h3><div class="iv-mut">צריך להקים אותם בקומקס לפני הזנת החשבונית. הם נכנסים לקובץ לקומקס עם השם שנכתב בסריקה.</div></div>' : '') + vsCard() +
       '<div class="iv-card"><h3>⬇ ייצוא</h3><div class="iv-mut">הקובץ לקומקס בתבנית של החשבוניות ("SAP מערכת"): מספר שורה, ברקוד, שם, כמות, (ריק), (ריק), מחיר — המחיר ריק בקבלת סחורה.</div>' +
       '<div class="iv-acts"><button class="iv-btn iv-pri" id="grXc">⬇ קובץ לקומקס</button><button class="iv-btn" id="grXf">⬇ דוח מלא</button>' +
       (o ? '<button class="iv-btn" id="grGo">▶ להמשיך לסרוק</button><button class="iv-btn iv-ok" id="grClose">✓ סיום הקבלה</button>' : (true ? '<button class="iv-btn" id="grReopen">↩ פתיחה מחדש</button>' : '')) + '</div></div>' +
@@ -488,15 +488,16 @@
     const hd = (a) => a.map((v) => ({ t: 's', v, s: { font: { bold: true }, fill: { fgColor: { rgb: 'E2E8F0' } } } }));
     const stamp = new Date(d.opened_at).toISOString().slice(0, 10).split('-').reverse().join('-');
     const base = (d.supplier_name || 'ספק').replace(/[\\/:*?"<>|]/g, ' ').trim() + (d.doc_type === 'invoice' ? ' חשבונית' : ' תמ') + (d.doc_no ? ' ' + String(d.doc_no).replace(/[\\/:*?"<>|]/g, '') : '') + ' ' + stamp;
-    const known = R.filter((x) => x.known);
+    // 3/12 (the owner): every item goes to the file — one not in the assortment by what was written at the scan (the notes)
+    const nm2 = (x) => (x.known ? x.name || '' : x.notes || '');
     if (!full) {
       // the invoices' "SAP מערכת" template — A serial · B barcode · C name · D qty · E/F blank · G price (empty here)
-      const ws = X.utils.aoa_to_sheet([['מספר שורה', 'ברקוד', 'שם פריט', 'כמות', '', '', 'מחיר קניה']].concat(known.map((x, i) => [nm(i + 1), txt(x.barcode), x.name || '', nm(x.qty), '', '', ''])));
+      const ws = X.utils.aoa_to_sheet([['מספר שורה', 'ברקוד', 'שם פריט', 'כמות', '', '', 'מחיר קניה']].concat(R.map((x, i) => [nm(i + 1), txt(x.barcode), nm2(x), nm(x.qty), '', '', ''])));
       ws['!cols'] = [{ wch: 9 }, { wch: 16 }, { wch: 34 }, { wch: 9 }, { wch: 4 }, { wch: 4 }, { wch: 10 }];
       X.utils.book_append_sheet(wb, ws, 'קבלה');
       X.writeFile(wb, 'קבלת סחורה לקומקס - ' + base + '.xlsx');
     } else {
-      const s1 = X.utils.aoa_to_sheet([hd(['ברקוד', 'שם', 'כמות', 'שורות', 'מי סרק', 'הערות', 'בקומקס אצל ספק אחר'])].concat(known.map((x) => [txt(x.barcode), x.name || '', nm(x.qty), nm(x.lines), x.people || '', x.notes || '', x.other || ''])));
+      const s1 = X.utils.aoa_to_sheet([hd(['ברקוד', 'שם', 'כמות', 'שורות', 'מי סרק', 'הערות', 'בקומקס אצל ספק אחר'])].concat(R.map((x) => [txt(x.barcode), nm2(x), nm(x.qty), nm(x.lines), x.people || '', x.known ? x.notes || '' : '⛔ לא במגוון — להקים בקומקס', x.other || ''])));
       s1['!cols'] = [{ wch: 16 }, { wch: 34 }, { wch: 9 }, { wch: 7 }, { wch: 18 }, { wch: 24 }, { wch: 22 }]; s1['!views'] = [{ RTL: true }];
       X.utils.book_append_sheet(wb, s1, 'סיכום');
       const red = R.filter((x) => !x.known);
