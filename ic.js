@@ -160,14 +160,31 @@
     if (!r.ok) { $('icBody').innerHTML = '<div class="iv-card">' + e(r.error) + '</div>'; return; }
     D = r.doc; rows = D.rows || []; opts = Object.assign({ vatRate: 18 }, D.opts || {}); links = r.links || []; receipts = r.receipts || []; received = r.received; D.mgr = r.mgr; D.equiv = r.equiv || []; webMap = r.web || {};
     vatAuto = !!(D.opts && 'vatIncluded' in D.opts);
+    if (!ro() && webApply()) queue();
     draw();
     if (fresh && !links.length) setTimeout(() => $('icShot') && $('icShot').click(), 50);
     webAsk();
   }
   // 3/12/2026 (the owner: "the order's fix — also in the invoice"): an item not in Comax — the name from CHP and the photo
   // from pricez by the barcode (icGet); what is missing is asked from the web search (poWeb, the AI — one at a time);
-  // the store PC saves the photo to the Dropbox catalog folder
+  // the store PC saves the photo to the Dropbox catalog folder.
+  // The name found REPLACES the name read from the paper (the owner, Diplomat's invoice: the reading wrote "גלידה" for
+  // "גלייד") — once per row; the paper's name is kept (orig) with "↩ השם מהחשבונית" to go back (webOff = not again).
   const webAsked = new Set();
+  const bcOf = (r) => String(r.barcode).replace(/\D/g, '');
+  function webApply(only) {
+    let changed = false;
+    const a = document.activeElement;
+    for (const r of rows) {
+      if (r.known || r.webOff || r.orig || (only && bcOf(r) !== only)) continue;
+      const wn = webName(webMap[bcOf(r)]);
+      if (!wn || String(r.name || '').trim() === wn) continue;
+      const el = document.querySelector('.ic-row[data-id="' + r.id + '"]');
+      if (a && el && el.contains(a)) continue;   // being typed in now
+      r.orig = String(r.name || '').trim() || '—'; r.name = wn; r.catName = null; changed = true;
+    }
+    return changed;
+  }
   async function webAsk() {
     const d0 = D;
     for (const bc of Object.keys(webMap)) {
@@ -177,27 +194,36 @@
       const x = await api('poWeb', { barcode: bc });
       if (D !== d0 || view !== 'doc') return;
       webMap[bc] = x && x.ok && x.web ? x.web : Object.assign(w0, { pending: false });
-      // only this barcode's rows' box — what is being typed elsewhere keeps its focus
+      if (!ro() && webApply(bc)) queue();
+      // only this barcode's rows — what is being typed elsewhere keeps its focus
       const a = document.activeElement;
       if (!a || !a.closest || !a.closest('#icRows')) drawRows();
-      else rows.filter((r) => !r.known && String(r.barcode).replace(/\D/g, '') === bc).forEach((r) => {
+      else rows.filter((r) => !r.known && bcOf(r) === bc).forEach((r) => {
         const el = document.querySelector('.ic-row[data-id="' + r.id + '"]'), old = el && el.querySelector('.ic-web');
         if (!old) return;
         old.outerHTML = webBox(r);
-        const wb = el.querySelector('[data-web]');
-        if (wb) wb.onclick = () => { r.name = webName(webMap[bc]); r.catName = null; queue(); drawRows(); };
+        const ni = el.querySelector('input[data-k="name"]');
+        if (ni && ni !== a) ni.value = r.name;
+        webBind(el, r);
       });
     }
   }
   const webName = (w) => (w && w.name ? (w.name + (w.maker && !w.name.includes(w.maker) ? ' ' + w.maker : '')).slice(0, 120) : '');
+  const btn = (attr, t) => ' <button type="button" ' + attr + ' style="font-size:12px;padding:3px 8px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;cursor:pointer">' + t + '</button>';
   function webBox(r) {
-    const w = webMap[String(r.barcode).replace(/\D/g, '')];
+    const w = webMap[bcOf(r)];
     if (!w) return '';
-    const wn = webName(w), same = wn && String(r.name || '').trim() === wn;
+    const wn = webName(w), same = wn && String(r.name || '').trim() === wn, from = w.src === 'ai' ? 'נמצא ברשת' : 'מאתר CHP';
     return '<div class="ic-web" style="display:flex;gap:8px;align-items:center;margin-top:6px;font-size:13px;color:#475569">' +
       (w.img ? '<img src="' + e(w.img) + '" alt="" referrerpolicy="no-referrer" style="width:56px;height:56px;object-fit:contain;border-radius:8px;background:#fff;flex:none" onerror="this.remove()">' : '') +
-      '<div style="flex:1">' + (wn ? '🌐 ' + (w.src === 'ai' ? 'נמצא ברשת' : 'באתר CHP') + ': <b>' + e(wn) + '</b>' + (same || ro() ? '' : ' <button type="button" data-web style="font-size:12px;padding:3px 8px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;cursor:pointer">להשתמש בשם הזה</button>')
+      '<div style="flex:1">' + (wn && same ? '🌐 השם ' + from + ' לפי הברקוד' + (r.orig && r.orig !== '—' ? ' · בחשבונית: ' + e(r.orig) : '') + (r.orig && !ro() ? btn('data-web-back', '↩ השם מהחשבונית') : '')
+        : wn ? '🌐 ' + from + ': <b>' + e(wn) + '</b>' + (ro() ? '' : btn('data-web', 'להשתמש בשם הזה'))
         : w.pending ? '🔎 מחפש את המוצר ברשת לפי הברקוד…' : w.img ? '' : '🔎 המוצר לא נמצא ברשת') + '</div></div>';
+  }
+  function webBind(el, r) {
+    const go = el.querySelector('[data-web]'), back = el.querySelector('[data-web-back]');
+    if (go) go.onclick = () => { const wn = webName(webMap[bcOf(r)]); if (!wn) return; r.orig = r.orig || String(r.name || '').trim() || '—'; r.name = wn; r.catName = null; r.webOff = false; queue(); drawRows(); };
+    if (back) back.onclick = () => { r.name = r.orig === '—' ? '' : r.orig; r.orig = ''; r.webOff = true; r.catName = null; queue(); drawRows(); };
   }
   const ro = () => D && D.status !== 'draft';
   // 25/11 (the owner): the scanned paper is an invoice or a delivery note — the reading guesses, the person decides
@@ -321,7 +347,7 @@
       if (overSale(r)) tags.push(['מעל מחיר המכירה ' + money(r.salePrice), '#ffedd5', '#9a3412']);
       if (costOff(r)) tags.push(['עלות בקומקס ' + money(r.cost), '#e0e7ff', '#3730a3']);
       if (r.archivedItem) tags.push(['בארכיון בקומקס', '#f1f5f9', '#475569']);
-      return '<div class="ic-row' + (r.known ? '' : ' nw') + '" data-id="' + e(r.id) + '"><div class="top"><input class="bc" data-k="barcode" value="' + e(r.barcode) + '" inputmode="numeric" placeholder="ברקוד"' + dis + '>' +
+      return '<div class="ic-row' + (r.known ? '' : ' nw') + '" data-id="' + e(r.id) + '"><div class="top"><span title="מספר שורה" style="flex:none;min-width:26px;align-self:center;text-align:center;font-weight:800;font-size:13px;color:#475569;background:#f1f5f9;border-radius:8px;padding:4px 6px">' + (rows.indexOf(r) + 1) + '</span><input class="bc" data-k="barcode" value="' + e(r.barcode) + '" inputmode="numeric" placeholder="ברקוד"' + dis + '>' +
         (ro() ? '' : '<button data-promo' + (r.promo ? ' class="on"' : '') + '>מבצע</button><button data-del>✕</button>') + '</div>' +
         '<input data-k="name" value="' + e(r.known && r.catName ? r.catName : r.name) + '" placeholder="שם" style="margin-top:6px"' + dis + (r.known && r.catName ? ' title="השם מהקטלוג"' : '') + '>' + (r.known ? '' : webBox(r)) +
         '<div class="g' + (o.packMode ? ' p4' : '') + '"><div><small>כמות</small><input data-k="qty" value="' + e(r.qty) + '" inputmode="decimal"' + dis + '></div>' + (o.packMode ? '<div><small>במארז</small><input data-k="pack" value="' + e(r.pack) + '" inputmode="numeric"' + dis + '></div>' : '') +
@@ -337,8 +363,7 @@
         if (i.dataset.k === 'barcode') { r.known = false; r.suffix = 0; r.recheck = true; }
         queue(); refresh();
       }));
-      const wb = el.querySelector('[data-web]');
-      if (wb) wb.onclick = () => { r.name = webName(webMap[String(r.barcode).replace(/\D/g, '')]); r.catName = null; queue(); drawRows(); };
+      webBind(el, r);
       el.querySelector('[data-promo]').onclick = () => { r.promo = !r.promo; queue(); refresh(); drawRows(); };
       el.querySelector('[data-del]').onclick = (ev) => { const b = ev.currentTarget; if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'למחוק?'; b.style.background = '#dc2626'; b.style.color = '#fff'; return; } rows = rows.filter((x) => x !== r); queue(); refresh(); drawRows(); };
     });
@@ -503,7 +528,7 @@
     clearTimeout(saveT);
     if (!dirty || !D || ro()) return;
     dirty = false;
-    const body = { docId: D.id, rows: rows.map((r) => ({ id: r.id, barcode: r.barcode, raw: r.raw, name: r.known && r.catName ? r.catName : r.name, qty: r.qty, price: r.price, total: r.total, pack: r.pack, promo: r.promo, page: r.page })), opts };
+    const body = { docId: D.id, rows: rows.map((r) => ({ id: r.id, barcode: r.barcode, raw: r.raw, name: r.known && r.catName ? r.catName : r.name, qty: r.qty, price: r.price, total: r.total, pack: r.pack, promo: r.promo, page: r.page, orig: r.orig || '', webOff: !!r.webOff })), opts };
     if (metaDirty) { Object.assign(body, { supplier_name: D.supplier_name, invoice_no: D.invoice_no, invoice_date: D.invoice_date, subtotal: D.subtotal, vat: D.vat, total: D.total, supplier: D.supplier || null }); metaDirty = false; }
     const x = await api('icSave', body);
     if (!x.ok) { dirty = true; say(x.error || 'השמירה נכשלה — אנסה שוב', 'err'); saveT = setTimeout(flushSave, 8000); }
@@ -518,6 +543,7 @@
           Object.assign(row, { barcode: s.barcode, known: s.known, catName: s.catName, salePrice: s.salePrice, cost: s.cost, suffix: s.suffix, archivedItem: s.archivedItem, recheck: false });
         }
         Object.assign(webMap, r.web || {});
+        if (webApply()) queue();
         drawRows(); refresh(); webAsk();
       }
     }
