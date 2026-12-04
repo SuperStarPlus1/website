@@ -437,13 +437,18 @@
     if (!imgP.has(src)) imgP.set(src, new Promise((res, rej) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => rej(new Error('no image')); i.src = src; }));
     return imgP.get(src);
   }
+  // 05/12/2026 (the owner deleted the first real post: "the products lost part of their shape when the background was made
+  // transparent" — white packaging touching the white background was cut too): the photo stays whole by default (on a
+  // white card); removing the background is a choice — for the whole post or per card, seen on the screen before posting
   const cutP = new Map();
-  function photo(src) {
-    if (!cutP.has(src)) cutP.set(src, loadImg(src).then((img) => cutout(img)).catch(() => null));
-    return cutP.get(src);
+  function photo(src, doCut) {
+    const k = (doCut ? 'c|' : 'w|') + src;
+    if (!cutP.has(k)) cutP.set(k, loadImg(src).then((img) => cutout(img, doCut)).catch(() => null));
+    return cutP.get(k);
   }
+  const cutOf = (it) => (it && it.cut != null ? it.cut : !!S.cut);
   /** → { cv, box, cut } — the image on a canvas, the box of what is not background, cut = the background removed */
-  function cutout(img) {
+  function cutout(img, doCut) {
     const k = Math.min(1, 900 / Math.max(img.naturalWidth, img.naturalHeight));
     const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
     const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
@@ -456,6 +461,13 @@
     const nClear = edge.filter(clear).length, nWhite = edge.filter(white).length;
     const bbox = () => { let x0 = w, y0 = h, x1 = -1, y1 = -1; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 40) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } return x1 < 0 ? [0, 0, w, h] : [x0, y0, x1 - x0 + 1, y1 - y0 + 1]; };
     if (nClear > edge.length * 0.5) return { cv, box: bbox(), cut: true };   // already without a background
+    if (!doCut) {   // whole: only the empty white margins are trimmed (the product itself is never touched)
+      let x0 = w, y0 = h, x1 = -1, y1 = -1;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!white(y * w + x)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      if (x1 < 0) return { cv, box: [0, 0, w, h], cut: false };
+      const m = Math.round(Math.max(w, h) * 0.03); x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(w - 1, x1 + m); y1 = Math.min(h - 1, y1 + m);
+      return { cv, box: [x0, y0, x1 - x0 + 1, y1 - y0 + 1], cut: false };
+    }
     if (nWhite < edge.length * 0.55) return { cv, box: [0, 0, w, h], cut: false };
     const seen = new Uint8Array(N), st = new Int32Array(N); let sp = 0, n = 0;
     for (const i of edge) if (!seen[i] && white(i)) { seen[i] = 1; st[sp++] = i; }
@@ -517,8 +529,9 @@
   }
   /** a deal on several barcodes: up to 6 of their photos (the ones that exist) — 2/3 in a row, 4 = 2×2, 5–6 = 3×2 */
   async function photosOf(it) {
-    if (!it.srcs || it.custom) return [await photo(it.src)];
-    const all = (await Promise.all(it.srcs.map(photo))).filter(Boolean).slice(0, 6);
+    const c = cutOf(it);
+    if (!it.srcs || it.custom) return [await photo(it.src, c)];
+    const all = (await Promise.all(it.srcs.map((s) => photo(s, c)))).filter(Boolean).slice(0, 6);
     return all.length ? all : [null];
   }
   function drawPhotos(g, list, x, y, w, h) {
@@ -550,8 +563,8 @@
   }
   /** the deal at the bottom left — read right to left: [qty] [unit ב-] [price, the agorot raised] [₪] */
   /** 05/12/2026: the deal's words — "2 ב-" (a unit only when it says something: 3 ק"ג ב-), one unit = the price alone; Arabic "2 بـ" */
-  function deal(it) {
-    const ar = it.lang === 'ar' || (!it.lang && isAr()), q = String(it.qty || '').trim(), u = String(it.unit || '').trim();
+  function deal(it, lang) {
+    const ar = lang ? lang === 'ar' : it.lang === 'ar' || (!it.lang && isAr()), q = String(it.qty || '').trim(), u = String(it.unit || '').trim();
     const plain = !u || u === "יח'" || u === 'יח׳', uw = plain ? '' : (ar ? UNIT_AR[u] || u : u);
     if (q && q !== '1') return { q, word: (uw ? uw + ' ' : '') + (ar ? 'بـ' : 'ב-') };
     return { q: '', word: uw ? (ar ? 'لل' + uw : 'ל' + uw) : '' };
@@ -605,7 +618,7 @@
     const dates = S.cover || coverDates();
     pill(g, dates, W / 2, 560, { bg: '#fff', fg: '#0b2a6b', px: 48, align: 'center' });
     // 05/12/2026 (the owner: "the opening image is not product photos but a concept image"): an uploaded one, else drawn by the theme
-    const own = S.coverImg ? await photo(S.coverImg) : null;
+    const own = S.coverImg ? await photo(S.coverImg, false) : null;
     if (own) drawPhoto(g, own, 150, 615, 780, 245);
     else concept(g, S.theme);
     await drawLogo(g, W / 2 - 150, 868, 300);
@@ -661,9 +674,9 @@
   const coverDates = () => (S.from && S.to ? dayOf(S.from) + '–' + dayOf(S.to) + ' ⁦' + dm(S.from) + '–' + dm(S.to) + '⁩' : '');
 
   /* ---------- the text ---------- */
-  function priceText(it) {
+  function priceText(it, lang) {
     const p = money(it.price); if (!p) return '';
-    const v = p.endsWith('.00') ? p.slice(0, -3) : p, d = deal(it);
+    const v = p.endsWith('.00') ? p.slice(0, -3) : p, d = deal(it, lang);
     return (d.q ? d.q + ' ' : '') + (d.word ? d.word + ' ' : '') + v + ' ₪';
   }
   function caption() {
@@ -682,7 +695,7 @@
   /* ---------- the state and the page ---------- */
   // 05/12/2026: coverOn — the opening image or not ("not every deal needs a headline"); title / capDates — typed by hand
   const S = Object.assign({ theme: 'weekly', from: isoToday(), to: isoToday(3), tag: null, open: '', cover: '', list: false, lines: '', items: [], coverOn: true, title: '', capDates: '' }, (() => { try { const x = JSON.parse(ls.get('fbPostDraft') || '{}'); delete x.items; return x; } catch (_) { return {}; } })());
-  const save = () => ls.set('fbPostDraft', JSON.stringify({ theme: S.theme, from: S.from, to: S.to, tag: S.tag, open: S.open, cover: S.cover, list: S.list, lines: S.lines, coverOn: S.coverOn, title: S.title, capDates: S.capDates }));
+  const save = () => ls.set('fbPostDraft', JSON.stringify({ theme: S.theme, from: S.from, to: S.to, tag: S.tag, open: S.open, cover: S.cover, list: S.list, lines: S.lines, coverOn: S.coverOn, title: S.title, capDates: S.capDates, cut: !!S.cut }));
   if (!THEMES[S.theme]) S.theme = 'weekly';
   if (S.tag == null) S.tag = THEMES[S.theme] ? THEMES[S.theme].tag : '';
   let root = null, capDirty = false;
@@ -853,6 +866,7 @@
     o.innerHTML =
       '<div class="box"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h4 style="margin:0">3. התמונות (' + nImg() + ')</h4><button class="btn" id="fbClear" style="padding:4px 10px;font-size:12.5px">🗑 פוסט חדש</button></div><div class="note">לחיצה על שדה מתקנת את הכרטיס מיד. אם אין תמונה או שהיא לא טובה, מעלים תמונה אחרת. מבצע על כמה ברקודים מציג עד 6 תמונות שלהם.</div>' +
       '<label style="display:flex;gap:6px;align-items:center;font-weight:800;margin-top:6px"><input type="checkbox" id="fbCovOn"' + (S.coverOn !== false ? ' checked' : '') + '> עם תמונת פתיחה (כותרת ותאריכים) — בלי סימון, הפוסט הוא רק המוצרים</label>' +
+      '<label style="display:flex;gap:6px;align-items:center;font-weight:700;margin-top:4px"><input type="checkbox" id="fbCutAll"' + (S.cut ? ' checked' : '') + '> ✂ הסרת הרקע הלבן בכל התמונות (בלי סימון — התמונה שלמה על כרטיס לבן; אפשר גם לכל מוצר בנפרד, ולבדוק בתמונה שהמוצר נשאר שלם)</label>' +
       '<div class="fb-grid" style="margin-top:8px"><div class="fb-it fb-cov"' + (S.coverOn !== false ? '' : ' style="opacity:.35"') + '><canvas id="fbCv"></canvas><div style="font-weight:800;margin-top:6px">' + (S.coverOn !== false ? '⭐ תמונת פתיחה' : '⭐ תמונת פתיחה — לא בפוסט') + '</div>' +
       '<div class="acts"><label class="btn" style="cursor:pointer">🖼 תמונת קונספט משלי<input type="file" accept="image/*" id="fbCovImg" hidden></label>' + (S.coverImg ? '<button class="btn" id="fbCovImgX">↺ הציור של התבנית</button>' : '') + '</div></div>' +
       S.items.map((it, i) => itemHtml(it, i)).join('') + '</div></div>' +
@@ -862,9 +876,13 @@
       '<div class="note" style="margin-bottom:6px">או בלי פרסום ישיר:</div><div class="row"><button class="btn" id="fbZip">⬇ הורדת כל התמונות (ZIP)</button>' +
       (navigator.canShare ? '<button class="btn" id="fbShare">📤 שיתוף מהטלפון</button>' : '') +
       '<span class="note" id="fbProg"></span></div>' +
-      '<div class="note" style="margin-top:8px">בהורדה: מעלים את התמונות לפי הסדר (00, 01, 02…) ומדביקים את הטקסט. בשיתוף מהטלפון הטקסט מועתק קודם, כי פייסבוק לא מקבל טקסט משיתוף, ואז מדביקים אותו בפוסט.</div></div>';
+      '<div class="note" style="margin-top:8px">בהורדה: מעלים את התמונות לפי הסדר (00, 01, 02…) ומדביקים את הטקסט. בשיתוף מהטלפון הטקסט מועתק קודם, כי פייסבוק לא מקבל טקסט משיתוף, ואז מדביקים אותו בפוסט.</div>' +
+      (API ? '<div style="margin-top:10px;border-top:1px solid #e5e7eb;padding-top:8px"><b>🖼 דף המבצעים באתר</b> <span class="note">— אותן תמונות גם ב-superstar-plus.co.il/mivtzaim (במקביל לפוסט; התמונות שבדף מוחלפות. ההעלאה הרגילה בלשונית "דף המבצעים" נשארת כמו שהיא)</span>' +
+        '<div class="row" style="margin-top:6px"><button class="btn" id="fbMiv">🖼 עדכון דף המבצעים באותן תמונות</button><span class="note" id="fbMivRes"></span></div></div>' : '') + '</div>' +
+      (API ? '<div class="box" id="fbSms"></div>' : '');
     S.items.forEach((it, i) => bindItem(it, i));
     $('fbCovOn').addEventListener('change', () => { S.coverOn = $('fbCovOn').checked; save(); drawOut(); });
+    $('fbCutAll').addEventListener('change', () => { S.cut = $('fbCutAll').checked; S.items.forEach((it) => { delete it.cut; }); save(); drawOut(); });
     $('fbCovImg').addEventListener('change', (ev) => { const f = ev.target.files[0]; if (!f) return; S.coverImg = URL.createObjectURL(f); drawOut(); });
     if ($('fbCovImgX')) $('fbCovImgX').addEventListener('click', () => { S.coverImg = ''; drawOut(); });
     $('fbList').addEventListener('change', () => { S.list = $('fbList').checked; save(); if (!capDirty) $('fbCap').value = caption(); });
@@ -875,6 +893,8 @@
     $('fbZip').addEventListener('click', zip);
     $('fbClear').addEventListener('click', () => { if (!confirm('לנקות את כל המוצרים ולהתחיל פוסט חדש?')) return; S.items = []; S.lines = ''; S.datesSet = false; capDirty = false; save(); draw(); });
     if ($('fbShare')) $('fbShare').addEventListener('click', share);
+    if ($('fbMiv')) $('fbMiv').addEventListener('click', publishMiv);
+    if ($('fbSms')) drawSms();
     paintFb(); if (API && !fbInfo) loadFbInfo();
     renderAll();
   }
@@ -922,6 +942,125 @@
     } catch (x) { res.innerHTML = '<span class="bad">הפרסום נכשל: ' + e(x.message) + '</span>'; }
     fbBusy = false; if ($('fbPub')) $('fbPub').disabled = false;
   }
+  /* ---------- 🖼 the deals page on the site — the same images, alongside the post (api clubMivBlob / clubMivPublish) ---------- */
+  async function publishMiv() {
+    const res = $('fbMivRes'); if (!S.items.length) return say('אין מוצרים', 'err');
+    if (!confirm('לעדכן את דף המבצעים באתר (superstar-plus.co.il/mivtzaim) ב-' + nImg() + ' התמונות של הפוסט?\n\nהתמונות שבדף עכשיו יוחלפו.')) return;
+    $('fbMiv').disabled = true;
+    try {
+      res.textContent = 'מכין…'; await renderAll();
+      const cvs = [...(S.coverOn !== false ? [$('fbCv')] : []), ...S.items.map((i) => i._cv)], shas = [];
+      for (let i = 0; i < cvs.length; i++) {
+        res.textContent = 'מעלה ' + (i + 1) + '/' + cvs.length + '…';
+        const x = await API({ action: 'clubMivBlob', data: cvs[i].toDataURL('image/jpeg', 0.85).split(',')[1] });
+        if (!x || !x.ok) throw new Error((x && x.error) || 'שגיאה'); shas.push(x.sha);
+      }
+      res.textContent = 'מפרסם…';
+      const x = await API({ action: 'clubMivPublish', shas }); if (!x || !x.ok) throw new Error((x && x.error) || 'שגיאה');
+      res.innerHTML = '<b class="ok">✓ הדף עודכן (' + x.images + ' תמונות) — יופיע בתוך כדקה:</b> <a href="https://www.superstar-plus.co.il/mivtzaim" target="_blank" rel="noopener">לצפייה</a>';
+      say('דף המבצעים עודכן ✓');
+    } catch (err) { res.innerHTML = '<span class="bad">' + e(err.message) + '</span>'; }
+    $('fbMiv').disabled = false;
+  }
+
+  /* ---------- 📱 SMS to the club's UP Send groups — two messages, Hebrew and Arabic (api club-groupsms.ts) ---------- */
+  const MIV = 'https://www.superstar-plus.co.il/mivtzaim';
+  const SMS_OPEN = { shuk: ['סופר שוק בסופר סטאר!', 'سوبر شوك في سوبر ستار!'], weekly: ['מבצעי סוף השבוע בסופר סטאר!', 'عروض نهاية الأسبوع في سوبر ستار!'] };
+  const SM = { he: '', ar: '', dirty: { he: false, ar: false }, link: MIV, at: '', info: null };
+  const segs = (t) => (t.length <= 70 ? 1 : Math.ceil(t.length / 67));
+  const smsFull = (lang, text) => text.trim() + (SM.link.trim() ? '\n' + SM.link.trim().replace(/^https?:\/\/(www\.)?/, '') : '') + '\n' + (lang === 'ar' ? 'للإزالة أرسلوا: הסר' : 'להסרה השיבו: הסר');
+  function smsDraft(lang) {
+    const ar = lang === 'ar', T = THEMES[S.theme] || THEMES.weekly, o = SMS_OPEN[S.theme];
+    let open = o ? o[ar ? 1 : 0] : (ar === !!T.ar ? String(S.open || T.open) : (ar ? 'عروض في سوبر ستار!' : 'מבצעים בסופר סטאר!'));
+    if (S.title && ar === !!T.ar) open = S.title + (ar ? ' في سوبر ستار!' : ' בסופר סטאר!');
+    const dd = (iso) => (ar ? DAYS_AR : DAYS)[new Date(iso + 'T12:00:00').getDay()] + ' ' + dm(iso);   // words between the dates — a dash flips them in a right-to-left SMS
+    const days = S.from && S.to ? ' ' + dd(S.from) + (S.to !== S.from ? (ar ? ' حتى ' : ' עד ') + dd(S.to) : '') : '';
+    const names = S.items.filter((it) => it.star).map((it) => {
+      const L = (it.L && it.L[lang]) || (it.lang === lang ? it : null) || it;
+      return [L.n1, L.n2].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim() + ' ' + priceText(it, lang);
+    });
+    return open + days + (names.length ? (ar ? ': ' : ': ') + names.join(ar ? '، ' : ', ') + (ar ? ' والمزيد!' : ' ועוד!') : '');
+  }
+  function smsRefresh() {
+    if (!$('fbSms')) return;
+    ['he', 'ar'].forEach((l) => { if (!SM.dirty[l]) { SM[l] = smsDraft(l); const t = $('smT_' + l); if (t) t.value = SM[l]; } smsPrev(l); });
+  }
+  function smsPrev(l) {
+    const p = $('smP_' + l); if (!p) return;
+    const full = smsFull(l, SM[l] || '…'), n = segs(full);
+    p.textContent = full; $('smN_' + l).textContent = full.length + ' תווים · ' + n + (n === 1 ? ' מקטע' : ' מקטעים') + ' לכל נמען' + (n > 3 ? ' — ארוך: כדאי לקצר (פחות מוצרים)' : '');
+  }
+  async function drawSms(fresh) {
+    const box = $('fbSms'); if (!box) return;
+    if (!SM.info || fresh) { box.innerHTML = '<h4>6. 📱 הודעת SMS לחברי המועדון</h4><p class="note">טוען…</p>'; SM.info = await API({ action: 'clubGroupSms' }); if (!$('fbSms')) return; }
+    const r = SM.info;
+    if (!r || !r.ok) { box.innerHTML = '<h4>6. 📱 הודעת SMS לחברי המועדון</h4><p class="bad">' + e((r && r.error) || 'שגיאה') + '</p>'; return; }
+    if (!SM.at && S.from > isoToday()) SM.at = (() => { const d = new Date(S.from + 'T12:00:00'); d.setDate(d.getDate() - 1); return isoOf(d) + 'T20:00'; })();
+    const G = r.groups, gl = (l) => G.length ? G.map((g) => '<label style="display:inline-flex;gap:4px;align-items:center;margin-inline-end:10px"><input type="checkbox" data-g="' + l + '" value="' + g.n + '"' + (g.lang === l ? ' checked' : '') + '> ' + e(g.name || 'קבוצה') + ' <span class="note">(' + g.n + ')</span></label>').join('') : '<span class="bad">עוד אין קבוצות — הוסיפו למטה</span>';
+    const msg = (l, t) => '<div class="c" style="flex:1 1 320px;min-width:0"><b>' + t + '</b><textarea id="smT_' + l + '" rows="4" maxlength="600"' + (l === 'ar' ? ' dir="rtl" lang="ar"' : '') + ' style="margin-top:4px"></textarea>' +
+      '<div class="note">נשלח לקבוצות: ' + gl(l) + '</div><pre id="smP_' + l + '" dir="rtl" style="white-space:pre-wrap;background:#f1f5f9;border-radius:8px;padding:6px 8px;font:inherit;font-size:12.5px;margin:4px 0"></pre><div class="note" id="smN_' + l + '"></div></div>';
+    box.innerHTML = '<h4>6. 📱 הודעת SMS לחברי המועדון — עברית וערבית</h4>' +
+      (r.ready ? '' : '<div class="warn">שליחת SMS עוד לא מופעלת בשרת.</div>') +
+      '<div class="note">מסמנים בכרטיסים <b>☆ ל-SMS</b> את המוצרים המובילים, וההודעה נכתבת לבד בשתי השפות. אפשר לערוך. המערכת מוסיפה בסוף "להסרה השיבו: הסר". ספק ה-SMS (UP Send) לא שולח למי שביקש הסרה. השולח: <b dir="ltr">' + e(r.sender || '—') + '</b>.</div>' +
+      '<div class="row" style="margin-top:6px"><label class="c" style="flex:2 1 260px">קישור בהודעה<input type="text" id="smLink" dir="ltr" value="' + e(SM.link) + '" placeholder="ריק = בלי קישור"></label><button class="btn" id="smRe" style="align-self:end">↺ ניסוח מחדש</button></div>' +
+      '<div class="row" style="margin-top:6px;align-items:flex-start">' + msg('he', 'עברית') + msg('ar', 'ערבית') + '</div>' +
+      '<div class="row" style="margin-top:6px"><label class="c" style="flex:0 1 230px">מתי (ריק = עכשיו)<input type="datetime-local" id="smAt" value="' + e(SM.at) + '"></label>' +
+      '<button class="btn primary" id="smGo" style="align-self:end"' + (r.ready ? '' : ' disabled') + '>📱 שליחה / תזמון</button>' +
+      '<label class="c" style="flex:0 1 170px">בדיקה לטלפון<input type="tel" id="smPh" dir="ltr" placeholder="05X-XXXXXXX"></label><button class="btn" id="smTest" style="align-self:end"' + (r.ready ? '' : ' disabled') + '>🧪 בדיקה (שתי ההודעות)</button></div>' +
+      (r.jobs.length ? '<div style="margin-top:8px"><b>הודעות אחרונות</b><ul style="margin:4px 0;padding-inline-start:18px;font-size:13px">' + r.jobs.map((j) => '<li>' + (j.lang === 'ar' ? 'ערבית' : 'עברית') + ' · ' + e(j.name) + ' · קבוצות ' + e(j.groups.join(', ')) + ' · ' +
+        ({ scheduled: '⏰ מתוזמנת ל-' + e(whenIL(j.at)), sending: '⏳ נשלחת', sent: '✓ נשלחה ' + e(whenIL(j.sentAt)) + (j.count ? ' ל-' + j.count + ' נמענים' : ''), failed: '<span class="bad">✗ ' + e(j.error || 'נכשלה') + '</span>', cancelled: 'בוטלה' }[j.state] || j.state) +
+        (j.state === 'scheduled' ? ' <button class="btn" data-smx="' + e(j.id) + '" style="padding:1px 8px;font-size:12px">ביטול</button>' : '') + '</li>').join('') + '</ul></div>' : '') +
+      '<details style="margin-top:8px"' + (G.length ? '' : ' open') + '><summary style="cursor:pointer;font-weight:700">⚙️ הקבוצות (מאתר UP Send)</summary><div class="note" style="margin:4px 0">את הקבוצות מגדירים באתר של UP Send, ושם רואים את המספר של כל קבוצה. כאן רושמים את המספר, שם לזיהוי והשפה שלה. קבוצה עם שפה מסומנת לבד בהודעה של אותה שפה.</div>' +
+        '<div id="smGs">' + G.map(grow).join('') + '</div><div class="row" style="margin-top:4px"><button class="btn" id="smFetch">↻ משיכה מ-UP Send</button><button class="btn" id="smAdd">➕ קבוצה</button><span class="note" id="smFRes"></span><button class="btn primary" id="smGSave">💾 שמירת הקבוצות</button></div></details>';
+    ['he', 'ar'].forEach((l) => { $('smT_' + l).value = SM[l]; $('smT_' + l).addEventListener('input', () => { SM[l] = $('smT_' + l).value; SM.dirty[l] = true; smsPrev(l); }); });
+    $('smLink').addEventListener('input', () => { SM.link = $('smLink').value; smsPrev('he'); smsPrev('ar'); });
+    $('smAt').addEventListener('input', () => { SM.at = $('smAt').value; });
+    $('smRe').addEventListener('click', () => { SM.dirty = { he: false, ar: false }; smsRefresh(); });
+    smsRefresh();
+    $('smFetch').addEventListener('click', async () => {   // the groups from UP Send, when its interface gives them — merged, a language already set kept
+      $('smFRes').textContent = 'מושך…';
+      const x = await API({ action: 'clubGroupSmsFetch' });
+      if (!x || !x.ok) { $('smFRes').innerHTML = '<span class="bad">' + e((x && x.error) || 'שגיאה') + '</span>'; return; }
+      const rows = [...$('smGs').querySelectorAll('.smg')], have = new Map(rows.map((row) => [Number(row.querySelector('[data-gn]').value), row]));
+      x.groups.forEach((g) => { const row = have.get(g.n); if (row) { if (!row.querySelector('[data-gname]').value) row.querySelector('[data-gname]').value = g.name; } else $('smGs').insertAdjacentHTML('beforeend', grow({ n: g.n, name: g.name, lang: /ערבית|arab|عرب/i.test(g.name) ? 'ar' : /עברית|hebrew/i.test(g.name) ? 'he' : '' })); });
+      $('smFRes').textContent = x.groups.length + ' קבוצות מ-UP Send — בדקו את השפה של כל אחת ולחצו שמירה';
+    });
+    $('smAdd').addEventListener('click', () => $('smGs').insertAdjacentHTML('beforeend', grow({ n: '', name: '', lang: 'he' })));
+    $('smGSave').addEventListener('click', async () => {
+      const groups = [...$('smGs').querySelectorAll('.smg')].map((row) => ({ n: row.querySelector('[data-gn]').value, name: row.querySelector('[data-gname]').value, lang: row.querySelector('[data-glang]').value })).filter((g) => String(g.n).trim());
+      const x = await API({ action: 'clubGroupSmsGroups', groups }); if (!x || !x.ok) return say((x && x.error) || 'שגיאה', 'err');
+      say('הקבוצות נשמרו ✓'); drawSms(true);
+    });
+    box.querySelectorAll('[data-smx]').forEach((b) => b.addEventListener('click', async () => {
+      if (!confirm('לבטל את ההודעה המתוזמנת?')) return;
+      const x = await API({ action: 'clubGroupSmsCancel', id: b.dataset.smx }); say(x && x.ok ? 'בוטלה' : (x && x.error) || 'שגיאה', x && x.ok ? '' : 'err'); drawSms(true);
+    }));
+    $('smTest').addEventListener('click', async () => {
+      const ph = $('smPh').value.trim(); if (!ph) return say('רשמו טלפון לבדיקה', 'err');
+      for (const l of ['he', 'ar']) { if (!SM[l].trim()) continue; const x = await API({ action: 'clubGroupSmsTest', lang: l, text: SM[l], link: SM.link.trim(), phone: ph }); if (!x || !x.ok) return say((x && x.error) || 'שגיאה', 'err'); }
+      say('נשלחו הודעות בדיקה ✓');
+    });
+    $('smGo').addEventListener('click', async () => {
+      const pick = (l) => [...box.querySelectorAll('[data-g="' + l + '"]:checked')].map((c) => Number(c.value));
+      const jobs = ['he', 'ar'].map((l) => ({ l, groups: pick(l), text: SM[l].trim() })).filter((j) => j.groups.length && j.text);
+      if (!jobs.length) return say('אין מה לשלוח — בחרו קבוצות להודעה', 'err');
+      const at = $('smAt').value, gname = (n) => ((G.find((g) => g.n === n) || {}).name || n);
+      if (!confirm((at ? 'לתזמן ל-' + whenIL(at) : 'לשלוח עכשיו') + ':\n\n' + jobs.map((j) => (j.l === 'ar' ? 'ערבית' : 'עברית') + ' → ' + j.groups.map(gname).join(', ')).join('\n') + '\n\nההודעה תגיע לכל חברי הקבוצות שנבחרו.')) return;
+      $('smGo').disabled = true;
+      const name = (THEMES[S.theme] || {}).name + ' ' + (S.from ? dm(S.from) : '');
+      for (const j of jobs) {
+        const x = await API({ action: 'clubGroupSmsCreate', lang: j.l, text: j.text, link: SM.link.trim(), groups: j.groups, at: at || undefined, name, confirm: true });
+        if (!x || !x.ok) { say((j.l === 'ar' ? 'ערבית: ' : 'עברית: ') + ((x && x.error) || 'שגיאה'), 'err'); break; }
+      }
+      say(at ? 'תוזמן ✓' : 'נשלח ✓'); drawSms(true);
+    });
+  }
+  const grow = (g) => '<div class="row smg" style="margin:3px 0"><label class="c" style="flex:0 1 110px">מספר<input type="number" data-gn value="' + e(g.n) + '"></label><label class="c" style="flex:1 1 160px">שם<input type="text" data-gname maxlength="40" value="' + e(g.name) + '"></label>' +
+    '<label class="c" style="flex:0 1 110px">שפה<select data-glang><option value="he"' + (g.lang === 'he' ? ' selected' : '') + '>עברית</option><option value="ar"' + (g.lang === 'ar' ? ' selected' : '') + '>ערבית</option><option value=""' + (!g.lang ? ' selected' : '') + '>שתיהן</option></select></label>' +
+    '<button class="btn" type="button" onclick="this.parentNode.remove()" style="align-self:end">🗑</button></div>';
+  const isoOf = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const whenIL = (s) => { if (!s) return ''; const d = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s) ? null : new Date(s); if (!d) return s.slice(8, 10) + '/' + s.slice(5, 7) + ' ' + s.slice(11, 16); try { return d.toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch (_) { return s; } };
+
   function itemHtml(it, i) {
     const tag = it.missing ? '<span class="fb-tag x">לא נמצא: ' + e(it.q) + '</span>' : it.over ? '<span class="fb-tag p">מחיר מהרשימה</span>' : it.future ? '<span class="fb-tag p">🕒 מבצע עתידי · מתחיל ' + e(dm(it.from)) + '</span>' : it.promo ? '<span class="fb-tag p">מבצע</span>' : '<span class="fb-tag r">מחיר רגיל</span>';
     return '<div class="fb-it" data-i="' + i + '"><canvas></canvas><div style="display:flex;justify-content:space-between;gap:4px;margin-top:6px;align-items:center"><b>' + String(i + 1).padStart(2, '0') + '</b>' + tag + '</div>' +
@@ -932,6 +1071,8 @@
       '<input data-f="note" value="' + e(it.note) + '" placeholder="הערה קטנה (מוגבל ל-…)" style="width:100%;margin-top:4px">' +
       '<div class="acts"><label class="btn" style="cursor:pointer">🖼 תמונה אחרת<input type="file" accept="image/*" data-img hidden></label>' +
       '<a class="btn" target="_blank" rel="noopener" style="text-decoration:none" href="https://www.google.com/search?tbm=isch&q=' + encodeURIComponent([it.n1, it.n2].join(' ').trim()) + '">🔎 חיפוש</a>' +
+      '<button class="btn" data-star title="מוצר מוביל — נכנס להודעת ה-SMS"' + (it.star ? ' style="background:#fef3c7;border-color:#f59e0b"' : '') + '>' + (it.star ? '⭐ ב-SMS' : '☆ ל-SMS') + '</button>' +
+      '<button class="btn" data-cut title="הסרת הרקע הלבן — בודקים בתמונה שהמוצר נשאר שלם">' + (cutOf(it) ? '✂ רקע הוסר ↺' : '✂ הסרת רקע') + '</button>' +
       '<button class="btn" data-mv="-1" title="למעלה">▲</button><button class="btn" data-mv="1" title="למטה">▼</button><button class="btn" data-del title="הסרה">🗑</button></div>' +
       (i ? '' : '<datalist id="fbUnits">' + UNITS.map((u) => '<option value="' + e(u) + '">').join('') + '</datalist>') + '</div>';
   }
@@ -944,6 +1085,11 @@
     box.querySelector('[data-img]').addEventListener('change', (ev) => { const f = ev.target.files[0]; if (!f) return; it.src = URL.createObjectURL(f); it.custom = true; renderOne(it); reRenderSoon('cover'); });
     box.querySelectorAll('[data-mv]').forEach((b) => b.addEventListener('click', () => { const j = i + Number(b.dataset.mv); if (j < 0 || j >= S.items.length) return; [S.items[i], S.items[j]] = [S.items[j], S.items[i]]; drawOut(); }));
     box.querySelector('[data-del]').addEventListener('click', () => { S.items.splice(i, 1); drawOut(); });
+    box.querySelector('[data-star]').addEventListener('click', (ev) => {
+      it.star = !it.star; const b = ev.target; b.textContent = it.star ? '⭐ ב-SMS' : '☆ ל-SMS'; b.style.background = it.star ? '#fef3c7' : ''; b.style.borderColor = it.star ? '#f59e0b' : '';
+      smsRefresh();
+    });
+    box.querySelector('[data-cut]').addEventListener('click', (ev) => { it.cut = !cutOf(it); ev.target.textContent = it.cut ? '✂ רקע הוסר ↺' : '✂ הסרת רקע'; renderOne(it); });
   }
   let renderSeq = 0;
   async function renderAll() {
