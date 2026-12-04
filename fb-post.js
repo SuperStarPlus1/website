@@ -19,9 +19,15 @@
   const JSZIP = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
   const SHOP = { place: 'מג׳ד אלכרום, כניסה מזרחית', phone: '04-9076772', waze: 'https://waze.com/ul/hsvc562y69' };
   const TERMS = (to) => 'המבצע לחברי מועדון ומצטרפים חדשים בלבד (ההצטרפות חינם) | המבצע בתוקף עד ' + to + ' | הרשת רשאית להפסיק ולהגביל מבצעים בכל עת | אין מכירה סיטונאית | אין כפל מבצעים | לפי תנאי מבצע | ט.ל.ח';
-  const HE = '"Heebo","Rubik","Arial Hebrew",Arial,sans-serif', SC = '"Great Vibes","Brush Script MT",cursive';
+  // 05/12/2026 (the owner): Ramadan and the two Eids are drawn and written in Arabic — Cairo carries the Arabic letters
+  const HE = '"Heebo","Cairo","Rubik","Arial Hebrew",Arial,sans-serif', SC = '"Great Vibes","Brush Script MT",cursive';
   const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+  const DAYS_AR = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
   const UNITS = ["יח'", 'ק"ג', 'קופסה', 'מארז', 'צרור', 'שקית', 'בקבוק'];
+  const UNIT_AR = { "יח'": 'وحدة', 'ק"ג': 'كغم', 'קופסה': 'علبة', 'מארז': 'رزمة', 'צרור': 'ربطة', 'שקית': 'كيس', 'בקבוק': 'زجاجة' };
+  const SHOP_AR = { place: 'مجد الكروم، المدخل الشرقي' };
+  const TERMS_AR = (to) => 'العرض لأعضاء النادي والمنتسبين الجدد فقط (الانتساب مجاني) | العرض ساري حتى ' + to + ' | يحق للشبكة إيقاف العروض أو تحديدها في أي وقت | لا بيع بالجملة | لا يُجمع بين العروض | حسب شروط العرض | الخطأ وارد';
+  const isAr = () => !!(THEMES[S.theme] || {}).ar;
 
   const $ = (id) => document.getElementById(id);
   const e = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -33,7 +39,7 @@
   const isoToday = (add) => { const d = new Date(Date.now() + (add || 0) * 864e5); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
   const dmy = (iso) => (iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : '');
   const dm = (iso) => (iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) : '');
-  const dayOf = (iso) => (iso ? DAYS[new Date(iso + 'T12:00:00').getDay()] : '');
+  const dayOf = (iso) => (iso ? (isAr() ? DAYS_AR : DAYS)[new Date(iso + 'T12:00:00').getDay()] : '');
   const fromDmy = (s) => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(s || '')); return m ? m[3] + '-' + m[2] + '-' + m[1] : ''; };
 
   /* ---------- drawing helpers ---------- */
@@ -59,9 +65,9 @@
     return w;
   }
   /** a heavy headline with an outline, right-aligned at x */
-  function head(g, text, x, y, px, fill, stroke, lw) {
+  function head(g, text, x, y, px, fill, stroke, lw, maxW) {
     g.save(); rtl(g); font(g, 900, px); g.textAlign = 'right'; g.lineJoin = 'round';
-    let p = px; while (p > 40 && g.measureText(text).width > 540) { p -= 4; font(g, 900, p); }
+    let p = px; while (p > 40 && g.measureText(text).width > (maxW || 540)) { p -= 4; font(g, 900, p); }
     g.shadowColor = 'rgba(0,0,0,.3)'; g.shadowBlur = 12; g.shadowOffsetY = 6;
     if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw || 12; g.strokeText(text, x, y); g.shadowColor = 'transparent'; }
     g.fillStyle = fill; g.fillText(text, x, y); g.restore();
@@ -129,6 +135,42 @@
     for (let i = 0; i < 12; i++) { g.rotate(Math.PI / 6); g.beginPath(); g.moveTo(0, r * 1.2); g.lineTo(0, r * 1.55); g.stroke(); }
     g.shadowColor = 'rgba(253,224,71,.8)'; g.shadowBlur = 30; g.fillStyle = '#facc15'; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill(); g.restore();
   }
+  /* 05/12/2026: the Islamic signs — a Ramadan lantern (fanous), a mosque with two minarets, the eight-pointed star */
+  function lantern(g, x, y, s, glow, from) {   // hangs from the top edge; (x, y) = where its ring is
+    g.save(); g.strokeStyle = '#f6c744'; g.lineWidth = 2; g.beginPath(); g.moveTo(x, from || 0); g.lineTo(x, y); g.stroke();
+    g.translate(x, y); g.lineWidth = 3;
+    g.beginPath(); g.arc(0, s * 0.08, s * 0.08, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = gold(g, s * 0.1, s * 0.5); g.beginPath(); g.moveTo(-s * 0.24, s * 0.48); g.quadraticCurveTo(0, s * 0.05, s * 0.24, s * 0.48); g.closePath(); g.fill();
+    g.shadowColor = 'rgba(255,200,80,.95)'; g.shadowBlur = 34;
+    g.beginPath(); g.moveTo(-s * 0.28, s * 0.5); g.lineTo(s * 0.28, s * 0.5); g.lineTo(s * 0.4, s * 0.9); g.lineTo(s * 0.28, s * 1.3); g.lineTo(-s * 0.28, s * 1.3); g.lineTo(-s * 0.4, s * 0.9); g.closePath();
+    g.fillStyle = glow || '#fde68a'; g.fill(); g.shadowColor = 'transparent'; g.strokeStyle = '#b7791f'; g.stroke();
+    g.beginPath(); g.moveTo(0, s * 0.5); g.lineTo(0, s * 1.3); g.moveTo(-s * 0.4, s * 0.9); g.lineTo(s * 0.4, s * 0.9); g.stroke();
+    g.fillStyle = gold(g, s * 1.3, s * 1.6); g.beginPath(); g.moveTo(-s * 0.28, s * 1.3); g.lineTo(s * 0.28, s * 1.3); g.lineTo(0, s * 1.58); g.closePath(); g.fill();
+    g.restore();
+  }
+  function mosque(g, x, base, w) {   // x = its middle, base = the ground line
+    g.save(); g.fillStyle = gold(g, base - w * 0.9, base); g.shadowColor = 'rgba(0,0,0,.3)'; g.shadowBlur = 12;
+    const h = w * 0.32;
+    g.fillRect(x - w * 0.34, base - h, w * 0.68, h);
+    g.beginPath(); g.ellipse(x, base - h, w * 0.24, w * 0.27, 0, Math.PI, 0); g.closePath(); g.fill();
+    g.fillRect(x - 2, base - h - w * 0.27 - w * 0.1, 4, w * 0.1);
+    for (const sx of [-1, 1]) {
+      const mx = x + sx * w * 0.44, top = base - h * 2.3;
+      g.fillRect(mx - w * 0.045, top, w * 0.09, h * 2.3);
+      g.fillRect(mx - w * 0.07, base - h * 1.55, w * 0.14, w * 0.035);
+      g.beginPath(); g.moveTo(mx - w * 0.055, top); g.lineTo(mx, top - w * 0.15); g.lineTo(mx + w * 0.055, top); g.closePath(); g.fill();
+    }
+    g.shadowColor = 'transparent'; g.fillStyle = 'rgba(0,0,0,.28)';
+    g.beginPath(); g.moveTo(x - w * 0.07, base); g.lineTo(x - w * 0.07, base - h * 0.55); g.quadraticCurveTo(x, base - h * 0.95, x + w * 0.07, base - h * 0.55); g.lineTo(x + w * 0.07, base); g.closePath(); g.fill();
+    g.restore();
+    crescent(g, x + w * 0.02, base - h - w * 0.27 - w * 0.17, w * 0.06);
+  }
+  function star8(g, x, y, r, col, fill) {   // two squares — the eight-pointed Islamic star
+    g.save(); g.translate(x, y); g.strokeStyle = col; g.fillStyle = col; g.lineWidth = Math.max(2, r / 10);
+    for (const a of [0, Math.PI / 4]) { g.save(); g.rotate(a); if (fill) g.fillRect(-r * 0.7, -r * 0.7, r * 1.4, r * 1.4); else g.strokeRect(-r * 0.7, -r * 0.7, r * 1.4, r * 1.4); g.restore(); }
+    g.restore();
+  }
+  const ttl = (S, d) => String(S.title || '').trim() || d;   // 05/12/2026: the headline can be typed by hand
 
   /* ---------- the seasons (templates) ----------
      badge(g, S): the header at the top left (x 30‥580, y 20‥320) — the logo has the top right.
@@ -138,9 +180,10 @@
       name: 'חג המולד', icon: '🎄', bg: ['#2b8be6', '#0d4aa6', '#062a6b'], open: 'מבצעי חגים בסופר סטאר!', emo: '🎄🎅', tag: 'עשרות מוצרים בעשרה שקלים',
       decor(g) { [[60, 380, 26, 0.22], [980, 420, 34, 0.18], [140, 760, 22, 0.16], [1010, 700, 28, 0.2], [600, 290, 18, 0.14], [880, 300, 20, 0.15]].forEach((f) => flake(g, ...f)); },
       badge(g, S) {
-        g.save(); ltr(g); g.textAlign = 'left'; font(g, 400, 122, SC); g.fillStyle = gold(g, 40, 250); g.shadowColor = 'rgba(0,0,0,.3)'; g.shadowBlur = 10;
-        g.fillText('Merry', 70, 130); g.fillText('Christmas', 40, 238); g.restore();
-        ornament(g, 420, 40, 38);
+        if (S.title) head(g, S.title, 565, 225, 110, gold(g, 130, 230), '#062a6b', 6, 400);
+        else { g.save(); ltr(g); g.textAlign = 'left'; font(g, 400, 122, SC); g.fillStyle = gold(g, 40, 250); g.shadowColor = 'rgba(0,0,0,.3)'; g.shadowBlur = 10;
+          g.fillText('Merry', 70, 130); g.fillText('Christmas', 40, 238); g.restore(); }
+        ornament(g, S.title ? 90 : 420, 40, 38);
         pill(g, S.tag, 330, 292, { bg: '#3b2fc9', fg: '#fff', px: 36, rot: -0.04, align: 'center', border: '#fff' });
       },
     },
@@ -148,9 +191,10 @@
       name: 'שנה חדשה', icon: '🎆', bg: ['#2c3e91', '#141e52', '#070b26'], open: 'חוגגים שנה חדשה עם מבצעים בסופר סטאר!', emo: '🎉🥂', tag: 'מבצעי סוף שנה',
       decor(g) { burst(g, 90, 420, 70, 'rgba(246,199,68,.35)'); burst(g, 990, 380, 90, 'rgba(244,114,182,.3)'); burst(g, 960, 760, 60, 'rgba(125,211,252,.3)'); burst(g, 120, 780, 50, 'rgba(246,199,68,.25)'); },
       badge(g, S) {
-        g.save(); ltr(g); g.textAlign = 'left'; font(g, 400, 116, SC); g.fillStyle = gold(g, 40, 250); g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 10;
-        g.fillText('Happy', 60, 125); g.fillText('New Year', 50, 232); g.restore();
-        burst(g, 470, 80, 60, '#f6c744');
+        if (S.title) head(g, S.title, 565, 225, 110, gold(g, 130, 230), '#141e52', 6, 400);
+        else { g.save(); ltr(g); g.textAlign = 'left'; font(g, 400, 116, SC); g.fillStyle = gold(g, 40, 250); g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 10;
+          g.fillText('Happy', 60, 125); g.fillText('New Year', 50, 232); g.restore(); }
+        burst(g, S.title ? 90 : 470, 80, 60, '#f6c744');
         pill(g, S.tag, 320, 292, { bg: '#f6c744', fg: '#141e52', px: 36, rot: -0.03, align: 'center' });
       },
     },
@@ -159,11 +203,12 @@
       decor(g) { for (let i = 0; i < 26; i++) { const x = (i * 197) % W, y = 300 + ((i * 131) % 520); g.fillStyle = ['rgba(246,199,68,.55)', 'rgba(255,255,255,.4)', 'rgba(17,24,39,.35)'][i % 3]; g.save(); g.translate(x, y); g.rotate(i); g.fillRect(-6, -3, 12, 6); g.restore(); } },
       badge(g, S) {
         gift(g, 26, 26, 78, '#111827', '#d4a017', -0.2); gift(g, 590, 40, 84, '#f8fafc', '#2563eb', 0.15); gift(g, 610, 190, 56, '#111827', '#cbd5e1', -0.1);
-        g.save(); ltr(g); g.translate(95, 70); g.rotate(-0.1); font(g, 'italic 900', 112); g.textAlign = 'left'; g.lineJoin = 'round';
-        const gr = g.createLinearGradient(0, 0, 0, 220); gr.addColorStop(0, '#fff3a3'); gr.addColorStop(0.5, '#facc15'); gr.addColorStop(1, '#d97706');
-        g.shadowColor = 'rgba(0,0,0,.4)'; g.shadowBlur = 14; g.shadowOffsetY = 6;
-        g.strokeStyle = '#1e293b'; g.lineWidth = 14; g.strokeText('BLACK', 0, 100); g.strokeText('FRIDAY', 26, 205);
-        g.shadowColor = 'transparent'; g.fillStyle = gr; g.fillText('BLACK', 0, 100); g.fillText('FRIDAY', 26, 205); g.restore();
+        if (S.title) head(g, S.title, 565, 215, 110, '#facc15', '#1e293b', 12, 440);
+        else { g.save(); ltr(g); g.translate(95, 70); g.rotate(-0.1); font(g, 'italic 900', 112); g.textAlign = 'left'; g.lineJoin = 'round';
+          const gr = g.createLinearGradient(0, 0, 0, 220); gr.addColorStop(0, '#fff3a3'); gr.addColorStop(0.5, '#facc15'); gr.addColorStop(1, '#d97706');
+          g.shadowColor = 'rgba(0,0,0,.4)'; g.shadowBlur = 14; g.shadowOffsetY = 6;
+          g.strokeStyle = '#1e293b'; g.lineWidth = 14; g.strokeText('BLACK', 0, 100); g.strokeText('FRIDAY', 26, 205);
+          g.shadowColor = 'transparent'; g.fillStyle = gr; g.fillText('BLACK', 0, 100); g.fillText('FRIDAY', 26, 205); g.restore(); }
         pill(g, S.tag, 315, 296, { bg: '#6d28d9', fg: '#fff', px: 38, rot: -0.08, align: 'center', border: '#fff' });
       },
     },
@@ -172,7 +217,7 @@
       decor() {},
       badge(g, S) {
         pill(g, 'סופר סטאר', 565, 78, { bg: '#f59e0b', fg: '#0b2a6b', px: 50, rot: -0.02, pad: 22 });
-        head(g, 'סופר שוק!', 565, 225, 130, '#fff', '#0b2a6b', 12);
+        head(g, ttl(S, 'סופר שוק!'), 565, 225, 130, '#fff', '#0b2a6b', 12);
         if (S.tag) { g.save(); rtl(g); font(g, 800, 38); g.textAlign = 'right'; g.fillStyle = '#fff'; g.fillText(S.tag, 560, 292); g.restore(); }
       },
     },
@@ -180,17 +225,37 @@
       name: 'מבצעי השבוע', icon: '⭐', bg: ['#3a95ff', '#0a5ce0', '#0039a6'], open: 'מבצעי השבוע בסופר סטאר!', emo: '⭐🛒', tag: 'רק השבוע!',
       decor(g) { [[80, 420, 16], [1000, 380, 20], [990, 760, 14], [90, 800, 12]].forEach((s) => star(g, s[0], s[1], s[2], 'rgba(250,204,21,.5)')); },
       badge(g, S) {
-        pill(g, 'מבצעי השבוע', 565, 110, { bg: '#facc15', fg: '#0b2a6b', px: 76, rot: -0.03, pad: 30 });
+        pill(g, ttl(S, 'מבצעי השבוע'), 565, 110, { bg: '#facc15', fg: '#0b2a6b', px: 76, rot: -0.03, pad: 30 });
         if (S.tag) head(g, S.tag, 560, 260, 70, '#fff', '#0b2a6b', 8);
       },
     },
+    // 05/12/2026 (the owner: "in Ramadan the design is in Arabic; the Eid by al-Adha or al-Fitr, also in Arabic, with Islamic signs")
     ramadan: {
-      name: 'רמדאן / עיד', icon: '🌙', bg: ['#4b3a9e', '#2a1b6b', '#140c3d'], open: 'מבצעי רמדאן בסופר סטאר! رمضان كريم', emo: '🌙✨', tag: 'رمضان كريم',
-      decor(g) { [[90, 400, 12], [1000, 360, 16], [960, 780, 10], [130, 820, 14], [620, 310, 9]].forEach((s) => star(g, s[0], s[1], s[2], 'rgba(246,199,68,.6)')); },
+      ar: true, name: 'רמדאן (ערבית)', icon: '🌙', bg: ['#4b3a9e', '#2a1b6b', '#140c3d'], open: 'عروض رمضان في سوبر ستار! رمضان كريم', emo: '🌙🏮✨', tag: 'عروض طوال الشهر الفضيل', cover: 'عروض رمضان',
+      decor(g) { [[90, 400, 12], [1000, 360, 16], [960, 780, 10], [130, 820, 14], [620, 310, 9]].forEach((s) => star(g, s[0], s[1], s[2], 'rgba(246,199,68,.6)')); [[40, 470, 30], [1040, 520, 26]].forEach((s) => star8(g, s[0], s[1], s[2], 'rgba(246,199,68,.35)')); },
       badge(g, S) {
-        crescent(g, 95, 85, 58); star(g, 175, 60, 14, '#f6c744');
-        head(g, 'רמדאן כרים', 565, 215, 104, gold(g, 120, 220), '#2a1b6b', 6);
-        if (S.tag) { g.save(); rtl(g); font(g, 800, 48); g.textAlign = 'right'; g.fillStyle = '#fff'; g.fillText(S.tag, 560, 290); g.restore(); }
+        lantern(g, 62, 34, 82); lantern(g, 150, 14, 52, '#fca5a5');
+        crescent(g, 250, 82, 50); star(g, 312, 52, 13, '#f6c744');
+        head(g, ttl(S, 'رمضان كريم'), 565, 222, 108, gold(g, 130, 230), '#2a1b6b', 6, 520);
+        if (S.tag) { g.save(); rtl(g); font(g, 800, 44); g.textAlign = 'right'; g.fillStyle = '#fff'; g.fillText(S.tag, 560, 296); g.restore(); }
+      },
+    },
+    eidfitr: {
+      ar: true, name: 'עיד אל-פיטר (ערבית)', icon: '🕌', bg: ['#22a06b', '#0b6b47', '#053d29'], open: 'عروض عيد الفطر في سوبر ستار! كل عام وأنتم بخير', emo: '🌙🎉🍬', tag: 'كل عام وأنتم بخير', cover: 'عروض العيد',
+      decor(g) { [[60, 420, 34], [1020, 400, 28], [990, 790, 24], [90, 800, 22]].forEach((s) => star8(g, s[0], s[1], s[2], 'rgba(246,199,68,.38)')); [[600, 300, 9], [940, 330, 12]].forEach((s) => star(g, s[0], s[1], s[2], 'rgba(246,199,68,.6)')); },
+      badge(g, S) {
+        mosque(g, 120, 168, 170); lantern(g, 300, 20, 56); lantern(g, 370, 8, 40, '#bbf7d0'); star(g, 450, 60, 14, '#f6c744');
+        head(g, ttl(S, 'عيد فطر سعيد'), 565, 252, 100, gold(g, 170, 260), '#053d29', 6, 540);
+        if (S.tag) { g.save(); rtl(g); font(g, 800, 40); g.textAlign = 'right'; g.fillStyle = '#fff'; g.fillText(S.tag, 560, 308); g.restore(); }
+      },
+    },
+    eidadha: {
+      ar: true, name: 'עיד אל-אדחא (ערבית)', icon: '🕋', bg: ['#2a7fa3', '#0e4560', '#062536'], open: 'عروض عيد الأضحى في سوبر ستار! عيد أضحى مبارك', emo: '🌙🐑✨', tag: 'كل عام وأنتم بخير', cover: 'عروض العيد',
+      decor(g) { [[60, 420, 34], [1020, 400, 28], [990, 790, 24], [90, 800, 22]].forEach((s) => star8(g, s[0], s[1], s[2], 'rgba(246,199,68,.38)')); [[600, 300, 9], [940, 330, 12]].forEach((s) => star(g, s[0], s[1], s[2], 'rgba(246,199,68,.6)')); },
+      badge(g, S) {
+        mosque(g, 120, 168, 170); star8(g, 300, 80, 34, '#f6c744'); lantern(g, 390, 16, 52); star(g, 460, 60, 13, '#f6c744');
+        head(g, ttl(S, 'عيد أضحى مبارك'), 565, 252, 100, gold(g, 170, 260), '#062536', 6, 540);
+        if (S.tag) { g.save(); rtl(g); font(g, 800, 40); g.textAlign = 'right'; g.fillStyle = '#fff'; g.fillText(S.tag, 560, 308); g.restore(); }
       },
     },
     hanukka: {
@@ -198,7 +263,7 @@
       decor(g) { [[70, 400, 22, 0.16], [1000, 420, 28, 0.16], [980, 760, 20, 0.14]].forEach((f) => flake(g, ...f)); },
       badge(g, S) {
         candles(g, 150, 130, 9, 48);
-        head(g, 'חנוכה שמח', 565, 250, 112, gold(g, 160, 260), '#0b1f5c', 8);
+        head(g, ttl(S, 'חנוכה שמח'), 565, 250, 112, gold(g, 160, 260), '#0b1f5c', 8);
         pill(g, S.tag, 330, 302, { bg: '#fff', fg: '#1d4ed8', px: 32, align: 'center' });
       },
     },
@@ -207,7 +272,7 @@
       decor(g) { [[90, 420, 14], [1000, 380, 18], [970, 780, 12]].forEach((s) => star(g, s[0], s[1], s[2], 'rgba(246,199,68,.45)')); },
       badge(g, S) {
         pomegranate(g, 100, 95, 52);
-        head(g, 'שנה טובה', 565, 220, 124, gold(g, 120, 230), '#4a0712', 6);
+        head(g, ttl(S, 'שנה טובה'), 565, 220, 124, gold(g, 120, 230), '#4a0712', 6);
         pill(g, S.tag, 330, 292, { bg: '#f6c744', fg: '#4a0712', px: 34, align: 'center', rot: -0.03 });
       },
     },
@@ -216,7 +281,7 @@
       decor(g) { [[80, 410, 26, 'rgba(251,207,232,.5)'], [1000, 400, 30, 'rgba(255,255,255,.35)'], [980, 790, 22, 'rgba(251,207,232,.45)'], [110, 800, 20, 'rgba(255,255,255,.3)']].forEach((f) => flower(g, ...f)); },
       badge(g, S) {
         flower(g, 90, 80, 44, '#f9a8d4'); flower(g, 165, 130, 30, '#fff');
-        head(g, 'חג פסח שמח', 565, 220, 108, gold(g, 120, 230), '#064e3b', 6);
+        head(g, ttl(S, 'חג פסח שמח'), 565, 220, 108, gold(g, 120, 230), '#064e3b', 6);
         pill(g, S.tag, 330, 292, { bg: '#fff', fg: '#0f766e', px: 34, align: 'center', rot: -0.03 });
       },
     },
@@ -225,7 +290,7 @@
       decor() {},
       badge(g, S) {
         sun(g, 95, 95, 46);
-        head(g, 'מבצעי קיץ', 565, 225, 124, '#fff', '#0c4a6e', 12);
+        head(g, ttl(S, 'מבצעי קיץ'), 565, 225, 124, '#fff', '#0c4a6e', 12);
         pill(g, S.tag, 330, 292, { bg: '#facc15', fg: '#0c4a6e', px: 34, align: 'center', rot: -0.03 });
       },
     },
@@ -239,8 +304,13 @@
     const get = (f) => fetch('data/' + f + '?v=' + new Date().toISOString().slice(0, 16), { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
     // 04/12/2026: + the future promotions (start after today; the club page's session only — never in the site's files)
     const fut = API ? API({ action: 'clubCatalogFuture' }).catch(() => null) : Promise.resolve(null);
-    Dp = Promise.all([get('promos-he.json'), get('products-he.json'), fut]).then(([pr, pp, fu]) => {
+    // 05/12/2026: + the Arabic names (the site's Arabic files) — for the Arabic templates (Ramadan, the Eids)
+    const opt = (f) => get(f).catch(() => null);
+    Dp = Promise.all([get('promos-he.json'), get('products-he.json'), fut, opt('promos-ar.json'), opt('products-ar.json')]).then(([pr, pp, fu, par, ppar]) => {
       const obj = (f) => f.rows.map((r) => Object.fromEntries(f.cols.map((c, i) => [c, r[i] == null ? '' : String(r[i])])));
+      const arPromo = new Map(), arProd = new Map();
+      if (par && par.rows) obj(par).forEach((o) => { if (o.PromoCode && !arPromo.has(o.PromoCode)) arPromo.set(o.PromoCode, o); });
+      if (ppar && ppar.rows) obj(ppar).forEach((o) => arProd.set(nb(o.Barcode), o));
       const today = isoToday();
       const promos = obj(pr).filter((o) => { const v = fromDmy(o.Valid); return !v || v >= today; });
       if (fu && fu.ok && Array.isArray(fu.rows)) obj(fu).forEach((o) => { o._future = true; promos.push(o); });
@@ -253,7 +323,7 @@
         o._keys.forEach((k) => keys.add(k));
         if (o.PromoCode && !byCode.has(o.PromoCode)) byCode.set(o.PromoCode, o);
       }
-      D = { promos, prods, list, byCode, keys, at: Date.now() }; Dp = null;
+      D = { promos, prods, list, byCode, keys, arPromo, arProd, at: Date.now() }; Dp = null;
       return D;
     }).catch((x) => { Dp = null; throw x; });
     return Dp;
@@ -272,7 +342,7 @@
   }
   /** the name on two lines: the size ("250 גרם", "3 ליטר", "32 גלילים") goes down; a long name splits in the middle */
   function split(name) {
-    const w = String(name || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+    const w = String(name || '').replace(/\s*\/\s*/g, ' / ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);   // "פטרוזיליה/נענע/…" can break
     const i = w.findIndex((x, k) => k > 0 && /^\d/.test(x));
     if (i > 0) return [w.slice(0, i).join(' '), w.slice(i).join(' ')];
     const s = w.join(' ');
@@ -305,26 +375,60 @@
     if (!out.length) D.promos.filter((o) => has(o.PrintName) || has(o.Discreption) || has(o.Name)).slice(0, 10).forEach((o) => out.push({ bc: o._bcs[0], promo: o }));
     return out;
   }
+  const imgUrl = (b) => IMG_SB + encodeURIComponent(String(b).trim().replace(/\.0$/, '')) + '.webp';
+  // an Arabic promotion's description without its deal at the end ("… 2 كيلو بـ 100 شيكل")
+  const AR_PRICE_RE = /\s*(\d+(?:\.\d+)?\s*(كيلو|كغم|كجم|كغ|وحدات|وحدة|قطع)?\s*)?(بـ|ب)\s*-?\s*\d+(?:\.\d+)?\s*(شيكل|شواكل|ش\.ج|₪)?\s*$/;
+  /** the small note in Arabic — the known Hebrew ones translated, any other Hebrew left out */
+  function noteAr(s) {
+    return String(s || '').split(' · ').map((x) => {
+      let m = /מוגבל\s*ל-?\s*(\d+(?:\.\d+)?)\s*(ק"ג|ק״ג|קג|יח'|יח׳|יחידות)?/.exec(x);
+      if (m) return 'حد أقصى ' + m[1] + (m[2] && /^ק/.test(m[2]) ? ' كغم' : ' وحدات');
+      m = /בקנייה מעל\s*(\d+(?:\.\d+)?)/.exec(x); if (m) return 'عند الشراء بأكثر من ' + m[1] + ' ₪';
+      m = /בתוקף עד\s*(\d{2}\/\d{2})/.exec(x); if (m) return 'ساري حتى ' + m[1];
+      return /[֐-׿]/.test(x) ? '' : x;
+    }).filter(Boolean).join(' · ');
+  }
   function build(c, over) {
     const bc = String(c.bc), p = D.prods.get(nb(bc)), pr = c.promo || promosFor(bc)[0] || null;
-    const it = { bc, promo: !!pr, name: '', n1: '', n2: '', qty: '', unit: '', price: '', note: '', src: IMG_SB + encodeURIComponent(bc.trim().replace(/\.0$/, '')) + '.webp', from: '', to: '' };
+    const it = { bc, promo: !!pr, name: '', n1: '', n2: '', qty: '', unit: '', price: '', note: '', src: imgUrl(bc), srcs: null, from: '', to: '' };
+    let arName = '';
     if (pr) {
       const desc = String(pr.Discreption || pr.Name || '').trim(), m = parsePrice(desc);
-      const weight = Number(pr.Quanity) > 0 && Number(pr.Quanity) < 1;
+      const n = Number(pr.Quanity), weight = n > 0 && n < 1;
       it.name = String(pr.PrintName || '').trim() || (m ? desc.slice(0, m.at).trim() : desc) || pr.Name;
-      if (m) { it.qty = m.qty; it.unit = m.unit; it.price = m.price; }
-      else { const n = Number(pr.Quanity); it.qty = n > 1 ? String(n) : ''; it.price = n > 1 ? pr.PriceDiscount : (pr.UnitPrice || pr.PriceDiscount); }
-      if (!it.unit) it.unit = weight || nb(bc).length <= 6 ? 'ק"ג' : "יח'";
+      if (m) { it.qty = m.qty; it.unit = m.unit || (m.qty && m.qty !== '1' ? "יח'" : ''); it.price = m.price; }   // "2 ב 25" = 2 units, not 2 kg
+      else { it.qty = n > 1 ? String(n) : ''; it.price = n > 1 ? pr.PriceDiscount : (pr.UnitPrice || pr.PriceDiscount); }
+      // 05/12/2026 (the owner: "put the quantity by the promotion — 2 ב, 3 ב"): a whole quantity in Comax wins when the text had none
+      if (!it.qty && Number.isInteger(n) && n > 1) { it.qty = String(n); it.price = pr.PriceDiscount; }
+      if (!it.unit) it.unit = weight || (nb(bc).length <= 6 && !(Number(it.qty) > 1)) ? 'ק"ג' : "יח'";   // "10 ב-10" bunches — units
       if (!it.qty) it.qty = '1';
       it.note = String(pr.PromoNote || '').split('|').map((x) => x.trim()).filter((x) => x && !/9{4,}/.test(x)).join(' · ');
       it.from = fromDmy(pr.ValidFrom); it.to = fromDmy(pr.Valid); it.future = !!pr._future;
+      // 05/12/2026 (the owner: "more than one barcode in the deal — show up to 6 of their photos")
+      const bcs = [bc, ...(pr._bcs || []).filter((b) => nb(b) !== nb(bc))];
+      if (bcs.length > 1) it.srcs = bcs.slice(0, 14).map(imgUrl);
+      const ap = D.arPromo && D.arPromo.get(pr.PromoCode);
+      if (ap) { const d = String(ap.Discreption || ap.Name || '').trim(), am = AR_PRICE_RE.exec(d); arName = (am ? d.slice(0, am.index) : d).trim() || ap.Name; }
     } else if (p) {
       it.name = p.Name; it.price = p.Price; it.qty = '1'; it.unit = nb(bc).length <= 6 ? 'ק"ג' : "יח'";
     } else it.name = c.name || bc;
+    const heb = (s) => /[֐-׿]/.test(s);   // a description the site never translated stays Hebrew — then the product's Arabic name
+    if ((!arName || heb(arName)) && D.arProd && D.arProd.get(nb(bc)) && !heb(D.arProd.get(nb(bc)).Name)) arName = D.arProd.get(nb(bc)).Name;
+    if (arName && heb(arName)) arName = '';
     if (over) { it.qty = over.qty || '1'; it.unit = over.unit || it.unit || "יח'"; it.price = over.price; it.promo = true; }
     it.price = money(it.price);
-    [it.n1, it.n2] = split(it.name.replace(/\s*\d+(\.\d+)?\s*(ש"ח|ש״ח|₪)\s*$/, ''));
+    const he = split(it.name.replace(/\s*\d+(\.\d+)?\s*(ש"ח|ש״ח|₪)\s*$/, '')), ar = arName ? split(arName) : he;
+    it.L = { he: { n1: he[0], n2: he[1], note: it.note }, ar: { n1: ar[0], n2: ar[1], note: noteAr(it.note) } };
+    it.lang = isAr() ? 'ar' : 'he'; Object.assign(it, it.L[it.lang]);
     return it;
+  }
+  /** the theme's language changed (Hebrew ↔ Arabic): each card keeps what was typed in the other one */
+  function relang() {
+    const want = isAr() ? 'ar' : 'he';
+    for (const it of S.items) {
+      if (!it.L || it.lang === want) continue;
+      it.L[it.lang] = { n1: it.n1, n2: it.n2, note: it.note }; it.lang = want; Object.assign(it, it.L[want]);
+    }
   }
 
   /* ---------- the photos: the white background cut out ---------- */
@@ -389,23 +493,47 @@
     const h = w * L.naturalHeight / L.naturalWidth;
     g.save(); g.shadowColor = 'rgba(0,0,0,.25)'; g.shadowBlur = 14; g.drawImage(L, x, y, w, h); g.restore();
   }
-  function drawPhoto(g, ph, x, y, w, h) {
+  function drawPhoto(g, ph, x, y, w, h, small) {
     if (!ph) {
+      if (small) return;
       g.save(); g.setLineDash([16, 12]); g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 4; rr(g, x + 160, y + 40, w - 320, h - 80, 30); g.stroke();
       rtl(g); font(g, 800, 42); g.fillStyle = 'rgba(255,255,255,.85)'; g.textAlign = 'center'; g.fillText('אין תמונה — העלו תמונה', x + w / 2, y + h / 2 + 14); g.restore();
       return;
     }
-    const [bx, by, bw, bh] = ph.box, pad = ph.cut ? 0 : 30;
+    const [bx, by, bw, bh] = ph.box, pad = ph.cut ? 0 : (small ? 12 : 30);
     const s = Math.min((w - pad * 2) / bw, (h - pad * 2) / bh, ph.cut ? 3 : 2.4);
     const dw = bw * s, dh = bh * s, dx = x + (w - dw) / 2, dy = y + (h - dh) / 2;
     g.save();
-    const glow = g.createRadialGradient(W / 2, y + h / 2, 30, W / 2, y + h / 2, Math.max(dw, dh) * 0.75);
-    glow.addColorStop(0, 'rgba(255,255,255,.22)'); glow.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = glow; g.fillRect(0, y - 60, W, h + 120);
-    if (!ph.cut) { g.shadowColor = 'rgba(0,0,0,.3)'; g.shadowBlur = 30; g.shadowOffsetY = 12; rr(g, dx - pad, dy - pad, dw + pad * 2, dh + pad * 2, 34); g.fillStyle = '#fff'; g.fill(); g.shadowColor = 'transparent'; }
-    else { g.shadowColor = 'rgba(0,0,0,.38)'; g.shadowBlur = 34; g.shadowOffsetY = 16; }
+    if (!small) {
+      const glow = g.createRadialGradient(W / 2, y + h / 2, 30, W / 2, y + h / 2, Math.max(dw, dh) * 0.75);
+      glow.addColorStop(0, 'rgba(255,255,255,.22)'); glow.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = glow; g.fillRect(0, y - 60, W, h + 120);
+    }
+    const k = small ? 0.5 : 1;
+    if (!ph.cut) { g.shadowColor = 'rgba(0,0,0,.3)'; g.shadowBlur = 30 * k; g.shadowOffsetY = 12 * k; rr(g, dx - pad, dy - pad, dw + pad * 2, dh + pad * 2, 34 * k); g.fillStyle = '#fff'; g.fill(); g.shadowColor = 'transparent'; }
+    else { g.shadowColor = 'rgba(0,0,0,.38)'; g.shadowBlur = 34 * k; g.shadowOffsetY = 16 * k; }
     g.drawImage(ph.cv, bx, by, bw, bh, dx, dy, dw, dh);
     g.restore();
+  }
+  /** a deal on several barcodes: up to 6 of their photos (the ones that exist) — 2/3 in a row, 4 = 2×2, 5–6 = 3×2 */
+  async function photosOf(it) {
+    if (!it.srcs || it.custom) return [await photo(it.src)];
+    const all = (await Promise.all(it.srcs.map(photo))).filter(Boolean).slice(0, 6);
+    return all.length ? all : [null];
+  }
+  function drawPhotos(g, list, x, y, w, h) {
+    const n = list.length;
+    if (n <= 1) return drawPhoto(g, list[0], x, y, w, h);
+    const cols = n === 4 ? 2 : Math.min(3, n), rows = Math.ceil(n / cols), gap = 14;
+    const cw = (w - gap * (cols - 1)) / cols, ch = (h - gap * (rows - 1)) / rows;
+    const glow = g.createRadialGradient(W / 2, y + h / 2, 30, W / 2, y + h / 2, w * 0.6);
+    glow.addColorStop(0, 'rgba(255,255,255,.2)'); glow.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = glow; g.fillRect(0, y - 40, W, h + 80);
+    list.forEach((ph, i) => {
+      const r = Math.floor(i / cols), inRow = r === rows - 1 ? n - r * cols : cols, c = i % cols;
+      const x0 = x + (w - (inRow * cw + (inRow - 1) * gap)) / 2;   // a shorter last row stays in the middle
+      drawPhoto(g, ph, x0 + c * (cw + gap), y + r * (ch + gap), cw, ch, true);
+    });
   }
   /** the name at the bottom right — as wide as the room the price leaves (priceEnd: where the price ends, from the left) */
   function drawName(g, it, priceEnd) {
@@ -421,16 +549,23 @@
     g.restore();
   }
   /** the deal at the bottom left — read right to left: [qty] [unit ב-] [price, the agorot raised] [₪] */
+  /** 05/12/2026: the deal's words — "2 ב-" (a unit only when it says something: 3 ק"ג ב-), one unit = the price alone; Arabic "2 بـ" */
+  function deal(it) {
+    const ar = it.lang === 'ar' || (!it.lang && isAr()), q = String(it.qty || '').trim(), u = String(it.unit || '').trim();
+    const plain = !u || u === "יח'" || u === 'יח׳', uw = plain ? '' : (ar ? UNIT_AR[u] || u : u);
+    if (q && q !== '1') return { q, word: (uw ? uw + ' ' : '') + (ar ? 'بـ' : 'ב-') };
+    return { q: '', word: uw ? (ar ? 'لل' + uw : 'ל' + uw) : '' };
+  }
   function drawPrice(g, it) {
     const pr = money(it.price); if (!pr) return 60;
     const [int, dec] = pr.split('.'), cents = dec && dec !== '00' ? dec : '';
-    const unitWord = it.qty ? (it.unit ? it.unit + ' ב-' : 'ב-') : (it.unit ? 'ל' + it.unit : '');
+    const d = deal(it), unitWord = d.word;
     const T = [];   // left to right
     T.push({ t: '₪', w: 700, p: 40, dy: 0 });
     T.push({ t: int, w: 900, p: 170, dy: 0, gap: 4 });
     if (cents) T.push({ t: cents, w: 900, p: 70, dy: -86, u: true, gap: 4 });
     if (unitWord) T.push({ t: unitWord, w: 800, p: 50, dy: -6, rtl: true, gap: 20 });
-    if (it.qty) T.push({ t: String(it.qty), w: 900, p: 130, dy: 0, gap: 14 });
+    if (d.q) T.push({ t: d.q, w: 900, p: 130, dy: 0, gap: 14 });
     g.save(); ltr(g);
     const mw = (o) => { font(g, o.w, o.p); return g.measureText(o.t).width; };
     let tot = 0; T.forEach((o) => { tot += mw(o) + (o.gap || 0); });
@@ -460,7 +595,7 @@
     cv.width = cv.height = W; const g = cv.getContext('2d'); const T = THEMES[S.theme] || THEMES.weekly;
     background(g, T); T.badge(g, S);
     await drawLogo(g, W - 50 - 270, 26, 270);
-    drawPhoto(g, await photo(it.src), 90, 330, 900, 500);
+    drawPhotos(g, await photosOf(it), 90, 330, 900, 500);
     const end = drawPrice(g, it); drawName(g, it, end); drawNote(g, it);
   }
   async function renderCover(cv) {
@@ -469,10 +604,58 @@
     g.save(); const sc = 1.5; g.translate((W - 560 * sc) / 2 - 20 * sc, 30); g.scale(sc, sc); T.badge(g, S); g.restore();
     const dates = S.cover || coverDates();
     pill(g, dates, W / 2, 560, { bg: '#fff', fg: '#0b2a6b', px: 48, align: 'center' });
-    const pics = (await Promise.all(S.items.slice(0, 4).map((it) => photo(it.src)))).filter(Boolean);
-    const n = pics.length, cw = 230;
-    pics.forEach((ph, i) => drawPhoto(g, ph, W / 2 - (n * cw) / 2 + i * cw, 625, cw, 230));
+    // 05/12/2026 (the owner: "the opening image is not product photos but a concept image"): an uploaded one, else drawn by the theme
+    const own = S.coverImg ? await photo(S.coverImg) : null;
+    if (own) drawPhoto(g, own, 150, 615, 780, 245);
+    else concept(g, S.theme);
     await drawLogo(g, W / 2 - 150, 868, 300);
+  }
+  /* ---------- the concept image of the opening: a full shopping cart and the season's signs around it ---------- */
+  function cart(g, cx, top, w) {
+    const h = w * 0.62;
+    const goods = [['#ef4444', -0.30, 0.20, 0.10], ['#22c55e', -0.12, 0.12, 0.11], ['#facc15', 0.06, 0.18, 0.09], ['#f97316', 0.22, 0.14, 0.10], ['#a855f7', -0.22, 0.04, 0.08], ['#16a34a', 0.12, 0.02, 0.08]];
+    g.save(); g.shadowColor = 'rgba(0,0,0,.3)'; g.shadowBlur = 10;
+    g.fillStyle = '#fde68a'; g.fillRect(cx - w * 0.04, top - h * 0.12, w * 0.12, h * 0.42);   // a box
+    g.fillStyle = '#60a5fa'; rr(g, cx + w * 0.3, top - h * 0.18, w * 0.08, h * 0.5, 8); g.fill();   // a bottle
+    for (const [c, dx, dy, r] of goods) { g.fillStyle = c; g.beginPath(); g.arc(cx + dx * w, top + dy * h + h * 0.1, r * w, 0, Math.PI * 2); g.fill(); }
+    g.shadowColor = 'transparent';
+    const p = [[-0.5, 0.3], [0.42, 0.3], [0.32, 0.8], [-0.38, 0.8]].map(([a, b]) => [cx + a * w, top + b * h]);
+    g.beginPath(); p.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath();
+    g.fillStyle = 'rgba(255,255,255,.22)'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 9; g.lineJoin = 'round'; g.stroke();
+    g.lineWidth = 4;
+    for (let i = 1; i < 6; i++) { const t = i / 6; g.beginPath(); g.moveTo(p[0][0] + (p[1][0] - p[0][0]) * t, p[0][1]); g.lineTo(p[3][0] + (p[2][0] - p[3][0]) * t, p[3][1]); g.stroke(); }
+    g.beginPath(); g.moveTo((p[0][0] + p[3][0]) / 2, (p[0][1] + p[3][1]) / 2); g.lineTo((p[1][0] + p[2][0]) / 2, (p[1][1] + p[2][1]) / 2); g.stroke();
+    g.lineWidth = 9; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(p[1][0], p[1][1]); g.lineTo(cx + w * 0.5, top + h * 0.1); g.lineTo(cx + w * 0.62, top + h * 0.1); g.stroke();
+    g.beginPath(); g.moveTo(p[3][0], p[3][1]); g.lineTo(cx - w * 0.36, top + h * 0.94); g.lineTo(cx + w * 0.3, top + h * 0.94); g.stroke();
+    g.fillStyle = '#fff'; [-0.3, 0.24].forEach((a) => { g.beginPath(); g.arc(cx + a * w, top + h * 1.04, w * 0.05, 0, Math.PI * 2); g.fill(); });
+    g.restore();
+  }
+  function saleTag(g, x, y, s, rot, bg) {
+    g.save(); g.translate(x, y); g.rotate(rot); g.shadowColor = 'rgba(0,0,0,.3)'; g.shadowBlur = 10;
+    g.fillStyle = bg; g.beginPath(); g.moveTo(-s * 0.5, -s * 0.3); g.lineTo(s * 0.3, -s * 0.3); g.lineTo(s * 0.55, 0); g.lineTo(s * 0.3, s * 0.3); g.lineTo(-s * 0.5, s * 0.3); g.closePath(); g.fill();
+    g.shadowColor = 'transparent'; g.fillStyle = '#fff'; g.beginPath(); g.arc(s * 0.3, 0, s * 0.06, 0, Math.PI * 2); g.fill();
+    ltr(g); font(g, 900, s * 0.42); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('%', -s * 0.1, s * 0.03); g.restore();
+  }
+  function concept(g, th) {
+    const L = 270, R = 810, Y = 740;   // the cart in the middle; the season's signs on its two sides
+    const glow = g.createRadialGradient(W / 2, Y, 20, W / 2, Y, 380); glow.addColorStop(0, 'rgba(255,255,255,.2)'); glow.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = glow; g.fillRect(0, 600, W, 270);
+    cart(g, W / 2 - 20, 640, 300);
+    const both = (f) => { f(L, -1); f(R, 1); };
+    switch (th) {
+      case 'christmas': gift(g, 130, 700, 110, '#dc2626', '#facc15', -0.15); gift(g, 230, 760, 80, '#16a34a', '#fff', 0.1); gift(g, 820, 700, 100, '#f8fafc', '#dc2626', 0.12); gift(g, 920, 770, 74, '#1d4ed8', '#facc15', -0.1); break;
+      case 'newyear': burst(g, 170, 720, 110, '#f6c744'); burst(g, 910, 710, 100, '#f472b6'); star(g, 260, 650, 18, '#fde68a'); star(g, 820, 820, 16, '#fde68a'); break;
+      case 'blackfriday': gift(g, 110, 700, 110, '#111827', '#d4a017', -0.15); saleTag(g, 270, 790, 110, -0.25, '#dc2626'); saleTag(g, 820, 690, 120, 0.2, '#111827'); gift(g, 870, 760, 90, '#f8fafc', '#2563eb', 0.1); break;
+      case 'shuk': both((x, s) => { [['#ef4444', 0, 0, 46], ['#22c55e', s * 70, 40, 40], ['#facc15', -s * 60, 50, 38], ['#f97316', s * 20, 80, 36]].forEach(([c, dx, dy, r]) => { g.save(); g.shadowColor = 'rgba(0,0,0,.3)'; g.shadowBlur = 12; g.fillStyle = c; g.beginPath(); g.arc(x - s * 40 + dx, Y - 50 + dy, r, 0, Math.PI * 2); g.fill(); g.restore(); }); }); break;
+      case 'ramadan': lantern(g, 170, 600, 110, '', 560); lantern(g, 900, 610, 100, '#fca5a5', 570); crescent(g, 290, 680, 40); star(g, 800, 680, 16, '#f6c744'); break;
+      case 'eidfitr': case 'eidadha': mosque(g, 175, 850, 200); mosque(g, 905, 850, 170); lantern(g, 300, 610, 60, '', 570); star8(g, 790, 670, 36, '#f6c744'); break;
+      case 'hanukka': candles(g, 70, 820, 5, 46); candles(g, 830, 820, 5, 46); break;
+      case 'rosh': pomegranate(g, 170, 750, 70); pomegranate(g, 910, 760, 62); star(g, 280, 660, 16, '#f6c744'); break;
+      case 'pesach': flower(g, 160, 720, 70, '#f9a8d4'); flower(g, 260, 800, 44, '#fff'); flower(g, 910, 720, 64, '#fff'); flower(g, 820, 810, 40, '#f9a8d4'); break;
+      case 'summer': sun(g, 170, 720, 60); sun(g, 910, 730, 50); break;
+      default: saleTag(g, 200, 720, 120, -0.2, '#f59e0b'); saleTag(g, 880, 730, 110, 0.2, '#ef4444'); [[300, 650], [790, 820], [140, 830]].forEach(([x, y]) => star(g, x, y, 18, '#fde68a'));
+    }
   }
   // the dates kept left to right inside the Hebrew line (an LTR isolate), else they come out reversed ("06/12–03/12")
   const coverDates = () => (S.from && S.to ? dayOf(S.from) + '–' + dayOf(S.to) + ' ⁦' + dm(S.from) + '–' + dm(S.to) + '⁩' : '');
@@ -480,29 +663,34 @@
   /* ---------- the text ---------- */
   function priceText(it) {
     const p = money(it.price); if (!p) return '';
-    const v = p.endsWith('.00') ? p.slice(0, -3) : p;
-    return (it.qty ? it.qty + ' ' + (it.unit ? it.unit + ' ' : '') + 'ב-' : '') + v + ' ₪';
+    const v = p.endsWith('.00') ? p.slice(0, -3) : p, d = deal(it);
+    return (d.q ? d.q + ' ' : '') + (d.word ? d.word + ' ' : '') + v + ' ₪';
   }
   function caption() {
-    const T = THEMES[S.theme] || THEMES.weekly;
+    const T = THEMES[S.theme] || THEMES.weekly, ar = isAr();
     const L = [(S.open || T.open) + ' ' + T.emo];
-    if (S.from && S.to) L.push('(' + dayOf(S.from) + ' ' + dmy(S.from) + ' - ' + dayOf(S.to) + ' ' + dmy(S.to) + ')');
+    // 05/12/2026: the dates' line can be typed by hand (any period — "כל חודש דצמבר", "עד גמר המלאי")
+    if (String(S.capDates || '').trim()) L.push(S.capDates.trim());
+    else if (S.from && S.to) L.push('(' + dayOf(S.from) + ' ' + dmy(S.from) + ' - ' + dayOf(S.to) + ' ' + dmy(S.to) + ')');
     if (S.list) { L.push(''); S.items.filter((it) => priceText(it)).forEach((it) => L.push('✅ ' + [it.n1, it.n2].filter(Boolean).join(' ') + ' — ' + priceText(it))); L.push(''); }
-    L.push('📍' + SHOP.place + ' ☎️ ' + SHOP.phone);
-    L.push('וויז ' + SHOP.waze);
-    L.push('🟡 ' + TERMS(dmy(S.to) || '—'));
+    L.push('📍' + (ar ? SHOP_AR.place : SHOP.place) + ' ☎️ ' + SHOP.phone);
+    L.push((ar ? 'ويز ' : 'וויז ') + SHOP.waze);
+    L.push('🟡 ' + (ar ? TERMS_AR : TERMS)(dmy(S.to) || '—'));
     return L.join('\n');
   }
 
   /* ---------- the state and the page ---------- */
-  const S = Object.assign({ theme: 'weekly', from: isoToday(), to: isoToday(3), tag: null, open: '', cover: '', list: false, lines: '', items: [] }, (() => { try { const x = JSON.parse(ls.get('fbPostDraft') || '{}'); delete x.items; return x; } catch (_) { return {}; } })());
-  const save = () => ls.set('fbPostDraft', JSON.stringify({ theme: S.theme, from: S.from, to: S.to, tag: S.tag, open: S.open, cover: S.cover, list: S.list, lines: S.lines }));
+  // 05/12/2026: coverOn — the opening image or not ("not every deal needs a headline"); title / capDates — typed by hand
+  const S = Object.assign({ theme: 'weekly', from: isoToday(), to: isoToday(3), tag: null, open: '', cover: '', list: false, lines: '', items: [], coverOn: true, title: '', capDates: '' }, (() => { try { const x = JSON.parse(ls.get('fbPostDraft') || '{}'); delete x.items; return x; } catch (_) { return {}; } })());
+  const save = () => ls.set('fbPostDraft', JSON.stringify({ theme: S.theme, from: S.from, to: S.to, tag: S.tag, open: S.open, cover: S.cover, list: S.list, lines: S.lines, coverOn: S.coverOn, title: S.title, capDates: S.capDates }));
+  if (!THEMES[S.theme]) S.theme = 'weekly';
   if (S.tag == null) S.tag = THEMES[S.theme] ? THEMES[S.theme].tag : '';
   let root = null, capDirty = false;
 
   async function fontsReady() {
     if (!document.fonts || !document.fonts.load) return;
     try { await Promise.all(['900 60px Heebo', '800 60px Heebo', '700 60px Heebo', '600 30px Heebo', '400 60px "Great Vibes"'].map((f) => document.fonts.load(f, 'אבג Abc'))); } catch (_) {}
+    try { await Promise.all(['900 60px Cairo', '800 60px Cairo', '700 60px Cairo', '600 30px Cairo'].map((f) => document.fonts.load(f, 'عروض رمضان'))); } catch (_) {}
   }
 
   let API = null;   // the club page's api() (its session) — for publishing straight onto the page
@@ -510,7 +698,7 @@
     root = el; API = (opt && opt.api) || null;
     if (!document.querySelector('link[data-fbfonts]')) {
       const l = document.createElement('link'); l.rel = 'stylesheet'; l.dataset.fbfonts = '1';
-      l.href = 'https://fonts.googleapis.com/css2?family=Heebo:wght@600;700;800;900&family=Great+Vibes&display=swap'; document.head.appendChild(l);
+      l.href = 'https://fonts.googleapis.com/css2?family=Heebo:wght@600;700;800;900&family=Cairo:wght@600;700;800;900&family=Great+Vibes&display=swap'; document.head.appendChild(l);
     }
     if (!document.getElementById('fbCss')) document.head.insertAdjacentHTML('beforeend', '<style id="fbCss">' +
       '.fb-th{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:6px}.fb-th button{border:2px solid #dbe3ec;border-radius:12px;padding:8px 4px;background:#fff;font:inherit;font-weight:800;cursor:pointer;display:grid;gap:2px;justify-items:center}' +
@@ -529,9 +717,12 @@
       '<div class="box"><h4>📘 פוסט לפייסבוק — באותו פורמט של הפוסטים בדף</h4><div class="note">בוחרים תקופה, רושמים את המוצרים (שם או קוד), והמערכת מושכת את המוצר, המחיר והתמונה ובונה את התמונות והטקסט. לפני ההורדה אפשר לתקן כל כרטיס.</div></div>' +
       (API ? '<div class="box" id="fbAuto"><h4>🤖 פרסום אוטומטי</h4><div class="note">טוען…</div></div>' : '') +
       '<div class="box"><h4>1. התקופה והתאריכים</h4><div class="fb-th">' + Object.keys(THEMES).map((k) => { const t = THEMES[k]; return '<button data-th="' + k + '" class="' + (k === S.theme ? 'on' : '') + '"><i style="background:radial-gradient(circle at 50% 40%,' + t.bg[0] + ',' + t.bg[2] + ')"></i>' + t.icon + ' ' + e(t.name) + '</button>'; }).join('') + '</div>' +
+      (T.ar ? '<div class="note" style="margin-top:8px">🌙 תבנית בערבית: הכותרות, שמות המוצרים (מהאתר בערבית), המחיר והטקסט בערבית. אפשר לתקן כל שם בכרטיס.</div>' : '') +
       '<div class="row" style="margin-top:10px"><label class="c">מתאריך<input type="date" id="fbFrom" value="' + e(S.from) + '"></label><label class="c">עד תאריך<input type="date" id="fbTo" value="' + e(S.to) + '"></label>' +
+      '<label class="c" style="flex:2 1 200px">כותרת (ידנית)<input type="text" id="fbTitle" value="' + e(S.title) + '" placeholder="ריק = הכותרת של התבנית"></label>' +
       '<label class="c" style="flex:2 1 200px">תגית בכותרת התמונה<input type="text" id="fbTag" value="' + e(S.tag) + '" placeholder="' + e(T.tag || 'ריק — בלי תגית') + '"></label></div>' +
       '<div class="row" style="margin-top:6px"><label class="c" style="flex:2 1 260px">שורת הפתיחה של הפוסט<input type="text" id="fbOpen" value="' + e(S.open) + '" placeholder="' + e(T.open) + '"></label>' +
+      '<label class="c">התאריכים בטקסט (ידני)<input type="text" id="fbCapDates" value="' + e(S.capDates) + '" placeholder="ריק = לפי התאריכים למעלה"></label>' +
       '<label class="c">התאריכים בתמונת הפתיחה<input type="text" id="fbCover" value="' + e(S.cover) + '" placeholder="' + e(coverDates() || 'חמישי–ראשון 03/12–06/12') + '"></label></div></div>' +
       '<div class="box"><h4>2. המוצרים</h4>' +
       // 04/12/2026 (the owner: "type a barcode and get the product and its picture, not write everything"): one code → a card at once
@@ -545,12 +736,13 @@
     root.querySelectorAll('[data-th]').forEach((b) => b.addEventListener('click', () => {
       const old = THEMES[S.theme]; S.theme = b.dataset.th;
       if (!S.tag || S.tag === old.tag) S.tag = THEMES[S.theme].tag;
-      save(); draw(); if (S.items.length) renderAll();
+      if (!!old.ar !== !!THEMES[S.theme].ar) { S.title = ''; S.open = ''; S.cover = ''; S.capDates = ''; capDirty = false; }   // another language — the typed texts start over
+      relang(); save(); draw();
     }));
     const bind = (id, f, re) => $(id).addEventListener('input', () => { S[f] = $(id).value; save(); if (re) reRenderSoon(re); });
     bind('fbFrom', 'from', 'all'); bind('fbTo', 'to', 'cap');
     // once the dates are changed by hand, the promotions' dates no longer replace them
-    ['fbFrom', 'fbTo'].forEach((id) => $(id).addEventListener('input', () => { S.datesSet = true; })); bind('fbTag', 'tag', 'all'); bind('fbOpen', 'open', 'cap'); bind('fbCover', 'cover', 'cover'); bind('fbLines', 'lines');
+    ['fbFrom', 'fbTo'].forEach((id) => $(id).addEventListener('input', () => { S.datesSet = true; })); bind('fbTag', 'tag', 'all'); bind('fbTitle', 'title', 'all'); bind('fbCapDates', 'capDates', 'cap'); bind('fbOpen', 'open', 'cap'); bind('fbCover', 'cover', 'cover'); bind('fbLines', 'lines');
     $('fbFrom').addEventListener('change', () => { $('fbCover').placeholder = coverDates(); });
     $('fbTo').addEventListener('change', () => { $('fbCover').placeholder = coverDates(); reRenderSoon('cover'); });
     $('fbGo').addEventListener('click', go);
@@ -575,13 +767,14 @@
     if (!$('fbAuto')) return;
     if (!r || !r.ok) { box.innerHTML = '<h4>🤖 פרסום אוטומטי</h4><p class="bad">' + e((r && r.error) || 'שגיאה') + '</p>'; return; }
     const c = r.cfg, opt = (v) => Object.keys(THEMES).map((k) => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + THEMES[k].icon + ' ' + e(THEMES[k].name) + '</option>').join('');
+    const cov = (id, v) => '<label style="display:flex;gap:4px;align-items:center;font-size:13px;align-self:end;padding-bottom:6px"><input type="checkbox" id="' + id + '"' + (v !== false ? ' checked' : '') + '> תמונת פתיחה</label>';
     const when = (s) => { try { return new Date(s).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch (_) { return ''; } };
     box.innerHTML = '<h4>🤖 פרסום אוטומטי לדף הפייסבוק</h4>' +
       '<label style="display:flex;gap:8px;align-items:center;font-weight:800;font-size:15px"><input type="checkbox" id="faOn"' + (c.on ? ' checked' : '') + ' style="width:20px;height:20px"> מופעל — המערכת מפרסמת לבד, בלי אישור</label>' +
       '<div class="note" style="margin:4px 0 8px">כל מבצע חדש שנפתח בקומקס מתפרסם פעם אחת. <b>מבצע קצר</b> (עד 7 ימים): פוסט אחד לכל תאריך התחלה, מתוזמן ל-20:00 בערב שלפני (מבצע שמתחיל ביום שני מקבל את תבנית השוק, וכל השאר את תבנית סוף השבוע). <b>מבצע ארוך</b>: אחרי שהתחיל, פוסט אחד ביום עם עד 20 מבצעים. כשמחכים פחות מ-15, מחכים עד שהוותיק שבהם מחכה יומיים. מבצעים שכבר רצים ברגע ההפעלה לא מתפרסמים. מחשב הקופה הראשית צריך להיות דולק, כי הוא בודק כל חצי שעה ומכין את הפוסטים.</div>' +
-      '<div class="row"><label class="c">שוק (יום שני)<select id="faMT">' + opt(c.marketTheme) + '</select></label><label class="c">תגית<input type="text" id="faMTag" value="' + e(c.marketTag) + '"></label>' +
-      '<label class="c">סוף שבוע (חמישי ואחר)<select id="faWT">' + opt(c.weekendTheme) + '</select></label><label class="c">תגית<input type="text" id="faWTag" value="' + e(c.weekendTag) + '"></label></div>' +
-      '<div class="row" style="margin-top:6px"><label class="c">מבצעים ארוכים<select id="faLT">' + opt(c.longTheme) + '</select></label><label class="c">תגית<input type="text" id="faLTag" value="' + e(c.longTag) + '"></label>' +
+      '<div class="row"><label class="c">שוק (יום שני)<select id="faMT">' + opt(c.marketTheme) + '</select></label><label class="c">תגית<input type="text" id="faMTag" value="' + e(c.marketTag) + '"></label>' + cov('faMC', c.marketCover) +
+      '<label class="c">סוף שבוע (חמישי ואחר)<select id="faWT">' + opt(c.weekendTheme) + '</select></label><label class="c">תגית<input type="text" id="faWTag" value="' + e(c.weekendTag) + '"></label>' + cov('faWC', c.weekendCover) + '</div>' +
+      '<div class="row" style="margin-top:6px"><label class="c">מבצעים ארוכים<select id="faLT">' + opt(c.longTheme) + '</select></label><label class="c">תגית<input type="text" id="faLTag" value="' + e(c.longTag) + '"></label>' + cov('faLC', c.longCover) +
       '<label class="c">משעה<select id="faLH">' + Array.from({ length: 13 }, (_, i) => i + 8).map((h) => '<option' + (h === c.longHour ? ' selected' : '') + '>' + h + '</option>').join('') + '</select></label>' +
       '<button class="btn primary" id="faSave" style="align-self:end">💾 שמירה</button></div>' +
       (c.on ? '<div style="margin-top:10px"><b>ממתינים:</b> ' + (r.jobs.length ? '<ul style="margin:4px 0;padding-inline-start:18px">' + r.jobs.map((j) => '<li>' + (j.kind === 'short' ? '⏱ קצר · מתחיל ' + e(j.from.slice(8, 10) + '/' + j.from.slice(5, 7)) : '📅 ארוכים') + ' · ' + j.n + ' מבצעים · ' + (j.due ? '<b>עכשיו</b>' : e(j.when)) +
@@ -593,7 +786,8 @@
       const on = $('faOn').checked;
       if (on && !c.on && !confirm('להפעיל פרסום אוטומטי?\n\nמעכשיו כל מבצע חדש מקומקס יתפרסם לבד בדף הפייסבוק, בלי אישור נוסף.\nמבצעים שכבר רצים עכשיו לא יתפרסמו.')) return;
       $('faSave').disabled = true;
-      const x = await API({ action: 'clubFbAutoSet', cfg: { on, marketTheme: $('faMT').value, marketTag: $('faMTag').value, weekendTheme: $('faWT').value, weekendTag: $('faWTag').value, longTheme: $('faLT').value, longTag: $('faLTag').value, longHour: Number($('faLH').value) } });
+      const x = await API({ action: 'clubFbAutoSet', cfg: { on, marketTheme: $('faMT').value, marketTag: $('faMTag').value, weekendTheme: $('faWT').value, weekendTag: $('faWTag').value, longTheme: $('faLT').value, longTag: $('faLTag').value, longHour: Number($('faLH').value),
+        marketCover: $('faMC').checked, weekendCover: $('faWC').checked, longCover: $('faLC').checked } });
       if (!x || !x.ok) { $('faSave').disabled = false; return say((x && x.error) || 'השמירה נכשלה', 'err'); }
       say(on ? 'הפרסום האוטומטי מופעל ✓' : 'נשמר ✓'); drawAuto();
     });
@@ -657,8 +851,10 @@
   function drawOut() {
     const o = $('fbOut'); if (!o) return;
     o.innerHTML =
-      '<div class="box"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h4 style="margin:0">3. התמונות (' + (S.items.length + 1) + ')</h4><button class="btn" id="fbClear" style="padding:4px 10px;font-size:12.5px">🗑 פוסט חדש</button></div><div class="note">הראשונה היא תמונת הפתיחה. לחיצה על שדה מתקנת את הכרטיס מיד. אם אין תמונה או שהיא לא טובה, מעלים תמונה אחרת.</div>' +
-      '<div class="fb-grid" style="margin-top:8px"><div class="fb-it fb-cov"><canvas id="fbCv"></canvas><div style="font-weight:800;margin-top:6px">⭐ תמונת פתיחה</div></div>' +
+      '<div class="box"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h4 style="margin:0">3. התמונות (' + nImg() + ')</h4><button class="btn" id="fbClear" style="padding:4px 10px;font-size:12.5px">🗑 פוסט חדש</button></div><div class="note">לחיצה על שדה מתקנת את הכרטיס מיד. אם אין תמונה או שהיא לא טובה, מעלים תמונה אחרת. מבצע על כמה ברקודים מציג עד 6 תמונות שלהם.</div>' +
+      '<label style="display:flex;gap:6px;align-items:center;font-weight:800;margin-top:6px"><input type="checkbox" id="fbCovOn"' + (S.coverOn !== false ? ' checked' : '') + '> עם תמונת פתיחה (כותרת ותאריכים) — בלי סימון, הפוסט הוא רק המוצרים</label>' +
+      '<div class="fb-grid" style="margin-top:8px"><div class="fb-it fb-cov"' + (S.coverOn !== false ? '' : ' style="opacity:.35"') + '><canvas id="fbCv"></canvas><div style="font-weight:800;margin-top:6px">' + (S.coverOn !== false ? '⭐ תמונת פתיחה' : '⭐ תמונת פתיחה — לא בפוסט') + '</div>' +
+      '<div class="acts"><label class="btn" style="cursor:pointer">🖼 תמונת קונספט משלי<input type="file" accept="image/*" id="fbCovImg" hidden></label>' + (S.coverImg ? '<button class="btn" id="fbCovImgX">↺ הציור של התבנית</button>' : '') + '</div></div>' +
       S.items.map((it, i) => itemHtml(it, i)).join('') + '</div></div>' +
       '<div class="box"><h4>4. הטקסט של הפוסט</h4><label style="display:flex;gap:6px;align-items:center;font-size:13.5px"><input type="checkbox" id="fbList"' + (S.list ? ' checked' : '') + '> להוסיף לטקסט את רשימת המוצרים והמחירים</label>' +
       '<textarea id="fbCap" rows="9" style="margin-top:6px"></textarea><div class="row" style="margin-top:6px"><button class="btn" id="fbCopy">📋 העתקת הטקסט</button><button class="btn" id="fbCapReset">↺ טקסט מחדש</button></div></div>' +
@@ -668,6 +864,9 @@
       '<span class="note" id="fbProg"></span></div>' +
       '<div class="note" style="margin-top:8px">בהורדה: מעלים את התמונות לפי הסדר (00, 01, 02…) ומדביקים את הטקסט. בשיתוף מהטלפון הטקסט מועתק קודם, כי פייסבוק לא מקבל טקסט משיתוף, ואז מדביקים אותו בפוסט.</div></div>';
     S.items.forEach((it, i) => bindItem(it, i));
+    $('fbCovOn').addEventListener('change', () => { S.coverOn = $('fbCovOn').checked; save(); drawOut(); });
+    $('fbCovImg').addEventListener('change', (ev) => { const f = ev.target.files[0]; if (!f) return; S.coverImg = URL.createObjectURL(f); drawOut(); });
+    if ($('fbCovImgX')) $('fbCovImgX').addEventListener('click', () => { S.coverImg = ''; drawOut(); });
     $('fbList').addEventListener('change', () => { S.list = $('fbList').checked; save(); if (!capDirty) $('fbCap').value = caption(); });
     $('fbCap').value = caption();
     $('fbCap').addEventListener('input', () => { capDirty = true; });
@@ -682,6 +881,7 @@
 
   /* ---------- straight onto the page: the recruitment's approved Facebook connection (api/club-fb.ts) ---------- */
   let fbInfo = null, fbBusy = false;
+  const nImg = () => S.items.length + (S.coverOn !== false ? 1 : 0);
   async function loadFbInfo() { const r = await API({ action: 'clubFbInfo' }); fbInfo = r && r.ok ? r : { connected: false, err: (r && r.error) || 'שגיאה' }; paintFb(); }
   function paintFb() {
     const b = $('fbDirect'); if (!b) return;
@@ -690,12 +890,12 @@
     if (!fbInfo.connected) { b.innerHTML = '<div class="warn">דף הפייסבוק לא מחובר' + (fbInfo.err ? ' (' + e(fbInfo.err) + ')' : '') + '. החיבור הוא אותו חיבור של פרסום המשרות: במערכת הניהול ← ערוצי פרסום ← התחברות עם פייסבוק. עד אז אפשר להוריד ולפרסם ידנית.</div>'; return; }
     if (!fbInfo.consent) { b.innerHTML = '<div class="warn">צריך לאשר קודם את הרשאת הפרסום במערכת הניהול (ערוצי פרסום).</div>'; return; }
     b.innerHTML = '<div class="row"><button class="btn primary" id="fbPub" style="font-size:16px;padding:10px 18px"' + (fbBusy ? ' disabled' : '') + '>📘 פרסום עכשיו בדף "' + e(fbInfo.page) + '"</button>' +
-      '<span class="note">דרך החיבור המאושר של מערכת הגיוס · ' + (S.items.length + 1) + ' תמונות + הטקסט שבתיבה</span></div><div id="fbPubRes" class="note" style="margin-top:6px"></div>';
+      '<span class="note">דרך החיבור המאושר של מערכת הגיוס · ' + nImg() + ' תמונות + הטקסט שבתיבה</span></div><div id="fbPubRes" class="note" style="margin-top:6px"></div>';
     $('fbPub').addEventListener('click', publishFb);
   }
   async function publishFb() {
     if (fbBusy) return;
-    const n = S.items.length + 1, max = fbInfo.max || 40;
+    const n = nImg(), max = fbInfo.max || 40;
     if (!S.items.length) return say('אין מוצרים בפוסט', 'err');
     if (n > max) return say('עד ' + max + ' תמונות בפוסט אחד — הסירו ' + (n - max) + ' מוצרים', 'err');
     if (S.items.some((i) => !money(i.price))) return say('יש מוצר בלי מחיר — השלימו או הסירו אותו', 'err');
@@ -706,7 +906,7 @@
     fbBusy = true; $('fbPub').disabled = true; $('fbBarW').style.display = ''; const res = $('fbPubRes'), bar = $('fbBar');
     try {
       res.textContent = 'מכין את התמונות…'; await renderAll();
-      const cvs = [$('fbCv'), ...S.items.map((i) => i._cv)], ids = [];
+      const cvs = [...(S.coverOn !== false ? [$('fbCv')] : []), ...S.items.map((i) => i._cv)], ids = [];
       for (let i = 0; i < cvs.length; i++) {
         res.textContent = 'מעלה תמונה ' + (i + 1) + ' מתוך ' + cvs.length + '…'; bar.style.width = Math.round(i * 90 / cvs.length) + '%';
         const r = await API({ action: 'clubFbPhoto', data: cvs[i].toDataURL('image/jpeg', 0.9).split(',')[1] });
@@ -741,7 +941,7 @@
     box.querySelectorAll('[data-f]').forEach((el) => el.addEventListener('input', () => { it[el.dataset.f] = el.value; it.missing = false; reRenderSoon(it); }));
     const alt = box.querySelector('[data-alt]');
     if (alt) alt.addEventListener('change', () => { const n = build(it.alts[Number(alt.value)], it.over); n.q = it.q; n.over = it.over; n.alts = it.alts; S.items[i] = n; drawOut(); });
-    box.querySelector('[data-img]').addEventListener('change', (ev) => { const f = ev.target.files[0]; if (!f) return; it.src = URL.createObjectURL(f); renderOne(it); reRenderSoon('cover'); });
+    box.querySelector('[data-img]').addEventListener('change', (ev) => { const f = ev.target.files[0]; if (!f) return; it.src = URL.createObjectURL(f); it.custom = true; renderOne(it); reRenderSoon('cover'); });
     box.querySelectorAll('[data-mv]').forEach((b) => b.addEventListener('click', () => { const j = i + Number(b.dataset.mv); if (j < 0 || j >= S.items.length) return; [S.items[i], S.items[j]] = [S.items[j], S.items[i]]; drawOut(); }));
     box.querySelector('[data-del]').addEventListener('click', () => { S.items.splice(i, 1); drawOut(); });
   }
@@ -772,7 +972,7 @@
     await renderAll();
     const out = [];
     try {
-      out.push({ name: '00_פתיחה.jpg', blob: await blobOf($('fbCv')) });
+      if (S.coverOn !== false) out.push({ name: '00_פתיחה.jpg', blob: await blobOf($('fbCv')) });
       for (let i = 0; i < S.items.length; i++) { const it = S.items[i]; out.push({ name: String(i + 1).padStart(2, '0') + '_' + safe(it.n1 || it.bc) + '.jpg', blob: await blobOf(it._cv) }); }
     } catch (x) { say('לא הצלחתי ליצור את התמונות: ' + x.message, 'err'); return null; }
     if (out.some((f) => !f.blob)) { say('לא הצלחתי ליצור חלק מהתמונות', 'err'); return null; }
@@ -813,17 +1013,18 @@
     for (const job of r.jobs) {
       try {
         const lng = job.kind === 'long';   // long deals: each card says until when; the opening says "new deals"
-        Object.assign(S, { theme: THEMES[job.theme] ? job.theme : 'weekly', tag: job.tag || '', open: lng ? 'מבצעים חדשים בסופר סטאר!' : '', cover: lng ? 'מבצעים חדשים' : '', list: false, from: job.from, to: job.to });
+        const th = THEMES[job.theme] ? job.theme : 'weekly', ar = !!THEMES[th].ar;
+        Object.assign(S, { theme: th, tag: job.tag || '', title: '', capDates: '', open: lng ? (ar ? 'عروض جديدة في سوبر ستار!' : 'מבצעים חדשים בסופר סטאר!') : '', cover: lng ? (ar ? 'عروض جديدة' : 'מבצעים חדשים') : '', list: false, from: job.from, to: job.to, coverOn: job.cover !== false });
         S.items = job.rows.map((he) => {
           const o = Object.assign({}, he); let a = []; try { a = JSON.parse(o.AllBarcodes || '[]'); } catch (_) { a = []; }
           o._bcs = (a.length ? a : [o.Barcode]).map(String).filter(Boolean); o._keys = new Set(o._bcs.map(nb));
           const it = build({ bc: o._bcs[0] || o.Barcode, promo: o });
-          if (job.kind === 'long' && o.Valid) it.note = [it.note, 'בתוקף עד ' + String(o.Valid).slice(0, 5)].filter(Boolean).join(' · ');
+          if (lng && o.Valid) it.note = [it.note, (ar ? 'ساري حتى ' : 'בתוקף עד ') + String(o.Valid).slice(0, 5)].filter(Boolean).join(' · ');
           return it;
         }).filter((it) => money(it.price));
         if (!S.items.length) throw new Error('no priced items');
-        const cvs = [document.createElement('canvas')];
-        await renderCover(cvs[0]);
+        const cvs = [];
+        if (S.coverOn) { cvs.push(document.createElement('canvas')); await renderCover(cvs[0]); }
         for (const it of S.items) { const c = document.createElement('canvas'); await renderCard(it, c); cvs.push(c); }
         const ids = [];
         for (let i = 0; i < cvs.length; i++) {
