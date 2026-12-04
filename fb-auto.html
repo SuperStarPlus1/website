@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>fb-auto</title>
+<!-- 🤖 The automatic Facebook posts (04/12/2026) — opened by the store PC only (C:\superstar\fb_auto.py, in a hidden Edge):
+     #k=<the store PC's key>&run=<id>. Draws the due posts with fb-post.js (FbPost.auto) and sends them through the server
+     (api/club-fb.ts fbAuto*). Without the key it does nothing. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@600;700;800;900&family=Great+Vibes&display=swap">
+<style>body { font: 14px/1.5 Arial, sans-serif; margin: 16px; } pre { white-space: pre-wrap; }</style>
+</head>
+<body>
+<pre id="log">…</pre>
+<script src="fb-post.js"></script>
+<script>
+(function () {
+  const API = 'https://otjhhljgdevazanrretx.supabase.co/functions/v1/api';
+  const h = new URLSearchParams(location.hash.slice(1)), key = h.get('k') || '', run = h.get('run') || '';
+  history.replaceState(null, '', location.pathname);   // the key out of the address bar
+  const out = document.getElementById('log'), lines = [];
+  const log = (m) => { lines.push(new Date().toLocaleTimeString('he-IL') + '  ' + m); out.textContent = lines.join('\n'); };
+  const call = (body) => fetch(API, { method: 'POST', body: JSON.stringify(Object.assign({}, body, { key })) }).then((r) => r.json()).catch((e) => ({ ok: false, error: String(e) }));
+  if (!key) { log('no key'); return; }
+  window.FbPost.auto(call, log).catch((e) => log('error: ' + e)).then(() => call({ action: 'fbAutoDone', run })).then(() => { log('done'); document.title = 'DONE'; });
+})();
+</script>
+</body>
+</html>

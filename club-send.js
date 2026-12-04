@@ -8,6 +8,7 @@
 //      or "⏰ תזמון" to a date and time (Israel): the server sends it then by itself (within 5 minutes), the page may be closed.
 //   🖼 the deals page: pick the week's images → in the order of their names (as Publish-Mivtzaim.ps1) → shrunk to JPEG →
 //      published to www.superstar-plus.co.il/mivtzaim (club-miv.ts: GitHub, one commit; the page live in about a minute).
+//   📘 a Facebook post (04/12/2026): fb-post.js — the season's template, the products by name / code → the images + the text.
 //   📣 mailings: a deal / news message in one language, by SMS and / or e-mail, to the members who chose that language
 //      (club-campaigns.ts) — "פרסומת" and the member's unsubscribe link added by the server; test, send, schedule.
 //   👤 members: the club's members — search, a card (details, every form, every consent / withdrawal), export to Excel.
@@ -114,7 +115,7 @@
   function draw() {
     const b = $('app');
     if (tab === 'new' || tab === 'mail') { sendMode = tab; tab = 'send'; }
-    b.innerHTML = '<div class="tabs"><button data-t="send">📣 שליחת הודעות</button><button data-t="list">📊 הזמנות שנשלחו (' + info.batches.length + ')</button><button data-t="auto">🔄 לקוחות חדשים</button><button data-t="miv">🖼 דף המבצעים</button><button data-t="bday">🎂 ברכות</button><button data-t="coupons">🎟 קופונים</button><button data-t="members">👤 חברי מועדון</button><button data-t="chat">🤖 נציג צ׳אט</button><button data-t="who">👥 מורשים</button></div>' +
+    b.innerHTML = '<div class="tabs"><button data-t="send">📣 שליחת הודעות</button><button data-t="list">📊 הזמנות שנשלחו (' + info.batches.length + ')</button><button data-t="auto">🔄 לקוחות חדשים</button><button data-t="miv">🖼 דף המבצעים</button><button data-t="fb">📘 פוסט לפייסבוק</button><button data-t="bday">🎂 ברכות</button><button data-t="coupons">🎟 קופונים</button><button data-t="members">👤 חברי מועדון</button><button data-t="chat">🤖 נציג צ׳אט</button><button data-t="who">👥 מורשים</button></div>' +
       (info.smsReady ? '' : '<div class="warn">⚠ שליחת SMS עוד לא הופעלה (חסר חיבור לספק ה-SMS). אפשר כבר להכין שליחות — השליחה עצמה תיפתח עם ההפעלה.</div>') +
       '<div id="csMode"></div><div id="csP"></div>';
     b.querySelectorAll('[data-t]').forEach((x) => { x.classList.toggle('on', x.dataset.t === tab); x.addEventListener('click', () => { tab = x.dataset.t; draw(); }); });
@@ -124,7 +125,7 @@
         '<div class="note" style="margin-top:6px">' + (sendMode === 'mail' ? 'נשלח רק לחברי מועדון שמילאו את הטופס ואישרו דיוור, בשפה שבחרו.' : 'לקוחות מהקופה שעוד לא בחברי המועדון: הודעת SMS עם קישור אישי לטופס.') + '</div></div>';
       $('csMode').querySelectorAll('[data-sm]').forEach((x) => { x.classList.toggle('on', x.dataset.sm === sendMode); x.addEventListener('click', () => { sendMode = x.dataset.sm; draw(); }); });
       if (sendMode === 'new') drawNew(); else drawMail();
-    } else if (tab === 'list') drawList(); else if (tab === 'auto') drawAuto(); else if (tab === 'miv') drawMiv(); else if (tab === 'bday') drawBday(); else if (tab === 'coupons') drawCoupons(); else if (tab === 'members') drawMembers(); else if (tab === 'chat') drawChat(); else drawWho();
+    } else if (tab === 'list') drawList(); else if (tab === 'auto') drawAuto(); else if (tab === 'miv') drawMiv(); else if (tab === 'fb') { if (window.FbPost) window.FbPost.mount($('csP'), { api }); else $('csP').innerHTML = '<p class="bad">הכלי לא נטען — רעננו את הדף</p>'; } else if (tab === 'bday') drawBday(); else if (tab === 'coupons') drawCoupons(); else if (tab === 'members') drawMembers(); else if (tab === 'chat') drawChat(); else drawWho();
   }
 
   /* ---------- 📤 a new sending ---------- */

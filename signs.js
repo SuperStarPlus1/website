@@ -48,15 +48,24 @@
   const nb = (b) => String(b || '').replace(/\D/g, '').replace(/^0+/, '');
   function load() {
     // 26/11: the register sends every 10 minutes — data older than 5 minutes is read again (the old one serves meanwhile)
+    // 04/12/2026: the future promotions come with the sign-in — another person on this device reads them again
+    const s = appState(), who = s ? (s.mgr ? 'm:' + s.mgr.name : s.emp ? 'e:' + s.emp.username : '') : '';
+    if (data && data.who !== who) { data = null; dataP = null; }
     if (data && Date.now() - data.at < 5 * 60e3) return Promise.resolve(data);
     if (dataP) return dataP;
     const get = (f) => fetch('data/' + f + '?v=' + new Date().toISOString().slice(0, 16), { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
-    dataP = Promise.all([get('promos-he.json'), get('products-he.json')]).then(([pr, pp]) => {
+    // 04/12/2026 (the owner: "a future promotion may show in the signs, to print them" — not on the site or the price
+    // check): whoever is signed in (a manager or an employee) also gets the promotions that start after today (api
+    // catalogFuture, with the sign-in — never in the site's files), marked _future
+    const auth = typeof anyAuth === 'function' ? anyAuth() : {};
+    const fut = who && typeof apiPost === 'function' ? apiPost({ action: 'catalogFuture', ...auth }).catch(() => null) : Promise.resolve(null);
+    dataP = Promise.all([get('promos-he.json'), get('products-he.json'), fut]).then(([pr, pp, fu]) => {
       const obj = (f) => f.rows.map((r) => Object.fromEntries(f.cols.map((c, i) => [c, r[i] == null ? '' : String(r[i])])));
       const promos = obj(pr), prods = new Map();
+      if (fu && fu.ok && Array.isArray(fu.rows)) obj(fu).forEach((o) => { o._future = true; promos.push(o); });
       for (const p of obj(pp)) prods.set(nb(p.Barcode), p);
       for (const o of promos) { let a = []; try { a = JSON.parse(o.AllBarcodes || '[]'); } catch (_) { a = []; } o._bcs = (a.length ? a : [o.Barcode]).map(String).filter(Boolean); o._keys = new Set(o._bcs.map(nb)); }
-      data = { promos, prods, at: Date.now() };
+      data = { promos, prods, at: Date.now(), who };
       return data;
     }).catch((x) => { dataP = null; throw x; });
     return dataP;
@@ -85,7 +94,7 @@
     String(o.PromoNote || '').split('|').map((x) => x.trim()).filter((x) => x && !/9{4,}/.test(x)).forEach((x) => lines.push(x));
     if (o.Valid) lines.push(o.ValidFrom ? 'בתוקף: ' + o.ValidFrom + ' – ' + o.Valid : 'בתוקף עד: ' + o.Valid);
     lines.push('לחברי מועדון ומצטרפים חדשים');
-    return { bc: String(bc), promo: true, name, qty, unit, price: money(price), per: '', lines: lines.join('\n') };
+    return { bc: String(bc), promo: true, future: !!o._future, from: o.ValidFrom || '', name, qty, unit, price: money(price), per: '', lines: lines.join('\n') };
   }
   function fromProduct(p) {
     return { bc: p.Barcode, promo: false, name: p.Name, qty: '', unit: '', price: money(p.Price), per: String(p.Barcode).length <= 6 ? 'לק"ג' : '', lines: codesLine([p.Barcode]) };
@@ -215,7 +224,7 @@
     const s = slots[sel], P = PAPERS[kind];
     const where = P.n > 1 ? 'מסגרת ' + (sel + 1) + ' מתוך ' + P.n : 'השלט';
     let h = '<div class="sg-row" style="justify-content:space-between"><b style="font-size:15px">' + where + '</b>' +
-      (s ? '<span class="sg-badge ' + (s.promo ? 'p">מבצע' : 'r">מחיר רגיל') + '</span>' : '') + '</div>' +
+      (s ? '<span class="sg-badge ' + (s.future ? 'p">🕒 מבצע עתידי — מתחיל ' + e(String(s.from).slice(0, 5)) : s.promo ? 'p">מבצע' : 'r">מחיר רגיל') + '</span>' : '') + '</div>' +
       '<form id="sgFind" class="sg-row" style="margin-top:10px" autocomplete="off"><input class="sg-in" id="sgBc" inputmode="numeric" enterkeyhint="search" dir="auto" style="text-align:right" placeholder="ברקוד, 6 ספרות אחרונות או שם">' +
       '<button type="submit" class="sg-btn">🔎</button><button type="button" class="sg-btn" id="sgAbc" title="חיפוש לפי שם — מקלדת אותיות">אבג</button><button type="button" class="sg-btn sg-pri" id="sgCam">📷 סריקה</button></form>' +
       '<div id="sgCamBox"></div><div id="sgRes"></div>';
@@ -292,7 +301,7 @@
     const cur = slots[sel];
     box.innerHTML = '<div class="sg-mut" style="margin-top:10px;font-weight:800;color:#0f172a">' + (list.length > 1 ? 'לפריט יש ' + list.length + ' מבצעים — איזה להדפיס?' : 'מה להדפיס?') + '</div>' +
       list.map((o, i) => { const t = fromPromo(o, bc), on = again && cur && cur.promo && cur.name === t.name && cur.price === t.price;
-        return '<button class="sg-btn sg-pick" data-o="' + i + '"' + (on ? ' style="border-color:#0076DA;background:#eff6ff"' : '') + '><span class="sg-badge p">מבצע</span> <b>' + e(o.Discreption) + '</b>' +
+        return '<button class="sg-btn sg-pick" data-o="' + i + '"' + (on ? ' style="border-color:#0076DA;background:#eff6ff"' : '') + '><span class="sg-badge p">' + (o._future ? '🕒 עתידי' : 'מבצע') + '</span> <b>' + e(o.Discreption) + '</b>' +
           '<div class="sg-mut">' + e((o.ValidFrom ? o.ValidFrom + ' – ' : 'עד ') + o.Valid) + (o.PromoNote ? ' · ' + e(o.PromoNote.replace(/\s*\|\s*/g, ' · ')) : '') + '</div></button>'; }).join('') +
       (prod ? '<button class="sg-btn sg-pick" data-o="reg"><span class="sg-badge r">מחיר רגיל</span> <b>' + e(prod.Name) + ' — ' + money(prod.Price) + ' ₪</b><div class="sg-mut">בלי פרטי מבצע</div></button>' : '') +
       (again ? '<button class="sg-btn" id="sgAltX" style="margin-top:8px">ביטול</button>' : '');

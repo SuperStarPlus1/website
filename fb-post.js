@@ -1,0 +1,845 @@
+// 📘 פוסט לפייסבוק (04/12/2026, the owner: "scan Superstar's Facebook page, check the posts of the latest deals, build a
+// template from them per season — Christmas, Black Friday… — and a system in the marketing site that makes the post in
+// the same format; I give the list of deals by name or by code, it pulls the product and arranges the post").
+// What the page's posts are (read 04/12/2026): an album — an opening image (the campaign, the dates, the logo) and one
+// square image per product: the season's header at the top left, the logo at the top right, the product's photo in the
+// middle, the name at the bottom right (2 lines) and the deal at the bottom left ("3 ק"ג ב- 10 ₪", the agorot raised);
+// the text: the opening line + emoji, (day dd/mm/yyyy - day dd/mm/yyyy), 📍 the address ☎️ the phone, Waze, 🟡 the terms.
+// Here: the season (template) → the list (barcode / last digits / #promotion code / name, an optional price at the end of
+// the line) → the products from the site's catalog and promotions (data/products-he.json, promos-he.json — what the main
+// register sends; Comax is never touched) and their photos (Supabase products/<barcode>.webp, the white background cut
+// out) → every card can be fixed → the images (JPEG 1080×1080, a ZIP or the phone's share) + the text to copy.
+// 04/12/2026 (the owner): ➕ a barcode typed / scanned + Enter adds its card at once; 📘 "פרסום עכשיו" posts the album
+// straight onto the page through the recruitment's approved Facebook connection (api/club-fb.ts) — after a confirm.
+// A tab of club-send.html (the marketing site): window.FbPost.mount(element).
+(function () {
+  'use strict';
+  const W = 1080;
+  const IMG_SB = 'https://otjhhljgdevazanrretx.supabase.co/storage/v1/object/public/products/';
+  const JSZIP = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+  const SHOP = { place: 'מג׳ד אלכרום, כניסה מזרחית', phone: '04-9076772', waze: 'https://waze.com/ul/hsvc562y69' };
+  const TERMS = (to) => 'המבצע לחברי מועדון ומצטרפים חדשים בלבד (ההצטרפות חינם) | המבצע בתוקף עד ' + to + ' | הרשת רשאית להפסיק ולהגביל מבצעים בכל עת | אין מכירה סיטונאית | אין כפל מבצעים | לפי תנאי מבצע | ט.ל.ח';
+  const HE = '"Heebo","Rubik","Arial Hebrew",Arial,sans-serif', SC = '"Great Vibes","Brush Script MT",cursive';
+  const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+  const UNITS = ["יח'", 'ק"ג', 'קופסה', 'מארז', 'צרור', 'שקית', 'בקבוק'];
+
+  const $ = (id) => document.getElementById(id);
+  const e = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const say = (m, c) => { const t = document.createElement('div'); t.className = 'toast' + (c === 'err' ? ' err' : ''); t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 3200); };
+  const ls = { get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} } };
+  const nb = (b) => String(b || '').replace(/\D/g, '').replace(/^0+/, '');
+  const money = (v) => { const n = Number(v); return v !== '' && isFinite(n) ? n.toFixed(2) : ''; };
+  const loadScript = (src) => new Promise((res, rej) => { if (document.querySelector('script[src="' + src + '"]')) return res(); const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+  const isoToday = (add) => { const d = new Date(Date.now() + (add || 0) * 864e5); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  const dmy = (iso) => (iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : '');
+  const dm = (iso) => (iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) : '');
+  const dayOf = (iso) => (iso ? DAYS[new Date(iso + 'T12:00:00').getDay()] : '');
+  const fromDmy = (s) => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(s || '')); return m ? m[3] + '-' + m[2] + '-' + m[1] : ''; };
+
+  /* ---------- drawing helpers ---------- */
+  const font = (g, w, px, fam) => { g.font = w + ' ' + px + 'px ' + (fam || HE); };
+  function rr(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+  function gold(g, y0, y1) { const gr = g.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, '#fff6c4'); gr.addColorStop(0.45, '#f6c744'); gr.addColorStop(1, '#b7791f'); return gr; }
+  function rtl(g) { try { g.direction = 'rtl'; } catch (_) {} }
+  function ltr(g) { try { g.direction = 'ltr'; } catch (_) {} }
+  /** a rounded label with its text; (x, y) = its right edge and its middle (left / center by align) */
+  function pill(g, text, x, y, o) {
+    if (!String(text || '').trim()) return 0;
+    o = Object.assign({ bg: '#fff', fg: '#0b2a6b', px: 40, rot: 0, align: 'right', pad: 26, border: '' }, o);
+    g.save(); rtl(g); font(g, 900, o.px);
+    const w = g.measureText(text).width + o.pad * 2, h = o.px * 1.55;
+    const x0 = o.align === 'right' ? x - w : o.align === 'center' ? x - w / 2 : x;
+    g.translate(x0 + w / 2, y); g.rotate(o.rot);
+    g.shadowColor = 'rgba(0,0,0,.28)'; g.shadowBlur = 14; g.shadowOffsetY = 5;
+    rr(g, -w / 2, -h / 2, w, h, h * 0.28); g.fillStyle = o.bg; g.fill();
+    g.shadowColor = 'transparent';
+    if (o.border) { g.lineWidth = 4; g.strokeStyle = o.border; g.stroke(); }
+    g.fillStyle = o.fg; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 0, o.px * 0.06);
+    g.restore();
+    return w;
+  }
+  /** a heavy headline with an outline, right-aligned at x */
+  function head(g, text, x, y, px, fill, stroke, lw) {
+    g.save(); rtl(g); font(g, 900, px); g.textAlign = 'right'; g.lineJoin = 'round';
+    let p = px; while (p > 40 && g.measureText(text).width > 540) { p -= 4; font(g, 900, p); }
+    g.shadowColor = 'rgba(0,0,0,.3)'; g.shadowBlur = 12; g.shadowOffsetY = 6;
+    if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw || 12; g.strokeText(text, x, y); g.shadowColor = 'transparent'; }
+    g.fillStyle = fill; g.fillText(text, x, y); g.restore();
+  }
+  function flake(g, x, y, r, a) {
+    g.save(); g.translate(x, y); g.strokeStyle = 'rgba(255,255,255,' + a + ')'; g.lineWidth = Math.max(2, r / 8); g.lineCap = 'round';
+    for (let i = 0; i < 6; i++) { g.rotate(Math.PI / 3); g.beginPath(); g.moveTo(0, 0); g.lineTo(0, r); g.moveTo(0, r * 0.55); g.lineTo(r * 0.22, r * 0.75); g.moveTo(0, r * 0.55); g.lineTo(-r * 0.22, r * 0.75); g.stroke(); }
+    g.restore();
+  }
+  function star(g, x, y, r, col) {
+    g.save(); g.translate(x, y); g.fillStyle = col; g.beginPath();
+    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * 0.42 : r; g.lineTo(Math.cos(a) * q, Math.sin(a) * q); }
+    g.closePath(); g.fill(); g.restore();
+  }
+  function ornament(g, x, len, r) {
+    g.save(); g.strokeStyle = '#f6c744'; g.lineWidth = 3; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, len); g.stroke();
+    g.fillStyle = gold(g, len - 6, len + 8); g.fillRect(x - 10, len - 6, 20, 14);
+    const cy = len + 8 + r, gr = g.createRadialGradient(x - r * 0.35, cy - r * 0.35, r * 0.1, x, cy, r);
+    gr.addColorStop(0, '#fff6c4'); gr.addColorStop(0.5, '#e0a82e'); gr.addColorStop(1, '#8a5a12');
+    g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 16; g.beginPath(); g.arc(x, cy, r, 0, Math.PI * 2); g.fillStyle = gr; g.fill();
+    g.shadowColor = 'transparent'; g.strokeStyle = 'rgba(120,70,10,.6)'; g.lineWidth = 3; g.beginPath(); g.arc(x, cy, r * 0.62, 0, Math.PI * 2); g.stroke();
+    g.restore();
+  }
+  function gift(g, x, y, s, box, rib, rot) {
+    g.save(); g.translate(x + s / 2, y + s / 2); g.rotate(rot || 0);
+    g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 12; g.shadowOffsetY = 6;
+    g.fillStyle = box; g.fillRect(-s / 2, -s / 2, s, s); g.shadowColor = 'transparent';
+    g.fillStyle = rib; g.fillRect(-s * 0.09, -s / 2, s * 0.18, s); g.fillRect(-s / 2, -s * 0.09, s, s * 0.18);
+    g.beginPath(); g.ellipse(-s * 0.16, -s / 2 - s * 0.08, s * 0.17, s * 0.1, -0.5, 0, Math.PI * 2); g.ellipse(s * 0.16, -s / 2 - s * 0.08, s * 0.17, s * 0.1, 0.5, 0, Math.PI * 2); g.fill();
+    g.restore();
+  }
+  function burst(g, x, y, r, col) {
+    g.save(); g.translate(x, y); g.strokeStyle = col; g.lineCap = 'round';
+    for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8; g.lineWidth = i % 2 ? 2 : 4; g.beginPath(); g.moveTo(Math.cos(a) * r * 0.25, Math.sin(a) * r * 0.25); g.lineTo(Math.cos(a) * r * (i % 2 ? 0.75 : 1), Math.sin(a) * r * (i % 2 ? 0.75 : 1)); g.stroke(); }
+    g.restore();
+  }
+  function crescent(g, x, y, r) {
+    const c = document.createElement('canvas'); c.width = c.height = r * 2 + 4; const q = c.getContext('2d');
+    q.fillStyle = gold(q, 0, r * 2); q.beginPath(); q.arc(r + 2, r + 2, r, 0, Math.PI * 2); q.fill();
+    q.globalCompositeOperation = 'destination-out'; q.beginPath(); q.arc(r + 2 + r * 0.45, r + 2 - r * 0.2, r * 0.85, 0, Math.PI * 2); q.fill();
+    g.save(); g.shadowColor = 'rgba(255,215,100,.6)'; g.shadowBlur = 24; g.drawImage(c, x - r - 2, y - r - 2); g.restore();
+  }
+  function candles(g, x0, y, n, gap) {
+    for (let i = 0; i < n; i++) {
+      const mid = i === (n - 1) / 2, x = x0 + i * gap, h = mid ? 80 : 60, top = y - h;
+      g.fillStyle = mid ? '#f6c744' : '#e0f2fe'; rr(g, x - 9, top, 18, h, 4); g.fill();
+      g.save(); g.shadowColor = 'rgba(255,180,0,.9)'; g.shadowBlur = 18; g.fillStyle = '#fbbf24';
+      g.beginPath(); g.moveTo(x, top - 34); g.quadraticCurveTo(x + 13, top - 10, x, top - 4); g.quadraticCurveTo(x - 13, top - 10, x, top - 34); g.fill(); g.restore();
+    }
+    g.fillStyle = gold(g, y, y + 16); g.fillRect(x0 - 20, y, (n - 1) * gap + 40, 14);
+  }
+  function pomegranate(g, x, y, r) {
+    g.save(); const gr = g.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r); gr.addColorStop(0, '#ff6b6b'); gr.addColorStop(1, '#8b0f1f');
+    g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 14; g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    g.shadowColor = 'transparent'; g.fillStyle = '#8b0f1f'; g.beginPath(); g.moveTo(x - r * 0.3, y - r * 0.85); g.lineTo(x - r * 0.18, y - r * 1.25); g.lineTo(x, y - r * 0.95); g.lineTo(x + r * 0.18, y - r * 1.25); g.lineTo(x + r * 0.3, y - r * 0.85); g.fill();
+    g.restore();
+  }
+  function flower(g, x, y, r, col) {
+    g.save(); g.translate(x, y); g.fillStyle = col;
+    for (let i = 0; i < 5; i++) { g.rotate(Math.PI * 2 / 5); g.beginPath(); g.ellipse(0, -r * 0.55, r * 0.32, r * 0.55, 0, 0, Math.PI * 2); g.fill(); }
+    g.fillStyle = '#fde047'; g.beginPath(); g.arc(0, 0, r * 0.28, 0, Math.PI * 2); g.fill(); g.restore();
+  }
+  function sun(g, x, y, r) {
+    g.save(); g.translate(x, y); g.strokeStyle = '#fde047'; g.lineWidth = 8; g.lineCap = 'round';
+    for (let i = 0; i < 12; i++) { g.rotate(Math.PI / 6); g.beginPath(); g.moveTo(0, r * 1.2); g.lineTo(0, r * 1.55); g.stroke(); }
+    g.shadowColor = 'rgba(253,224,71,.8)'; g.shadowBlur = 30; g.fillStyle = '#facc15'; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill(); g.restore();
+  }
+
+  /* ---------- the seasons (templates) ----------
+     badge(g, S): the header at the top left (x 30‥580, y 20‥320) — the logo has the top right.
+     open: the post's first line; emo: its emoji; tag: the default label in the header. */
+  const THEMES = {
+    christmas: {
+      name: 'חג המולד', icon: '🎄', bg: ['#2b8be6', '#0d4aa6', '#062a6b'], open: 'מבצעי חגים בסופר סטאר!', emo: '🎄🎅', tag: 'עשרות מוצרים בעשרה שקלים',
+      decor(g) { [[60, 380, 26, 0.22], [980, 420, 34, 0.18], [140, 760, 22, 0.16], [1010, 700, 28, 0.2], [600, 290, 18, 0.14], [880, 300, 20, 0.15]].forEach((f) => flake(g, ...f)); },
+      badge(g, S) {
+        g.save(); ltr(g); g.textAlign = 'left'; font(g, 400, 122, SC); g.fillStyle = gold(g, 40, 250); g.shadowColor = 'rgba(0,0,0,.3)'; g.shadowBlur = 10;
+        g.fillText('Merry', 70, 130); g.fillText('Christmas', 40, 238); g.restore();
+        ornament(g, 420, 40, 38);
+        pill(g, S.tag, 330, 292, { bg: '#3b2fc9', fg: '#fff', px: 36, rot: -0.04, align: 'center', border: '#fff' });
+      },
+    },
+    newyear: {
+      name: 'שנה חדשה', icon: '🎆', bg: ['#2c3e91', '#141e52', '#070b26'], open: 'חוגגים שנה חדשה עם מבצעים בסופר סטאר!', emo: '🎉🥂', tag: 'מבצעי סוף שנה',
+      decor(g) { burst(g, 90, 420, 70, 'rgba(246,199,68,.35)'); burst(g, 990, 380, 90, 'rgba(244,114,182,.3)'); burst(g, 960, 760, 60, 'rgba(125,211,252,.3)'); burst(g, 120, 780, 50, 'rgba(246,199,68,.25)'); },
+      badge(g, S) {
+        g.save(); ltr(g); g.textAlign = 'left'; font(g, 400, 116, SC); g.fillStyle = gold(g, 40, 250); g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 10;
+        g.fillText('Happy', 60, 125); g.fillText('New Year', 50, 232); g.restore();
+        burst(g, 470, 80, 60, '#f6c744');
+        pill(g, S.tag, 320, 292, { bg: '#f6c744', fg: '#141e52', px: 36, rot: -0.03, align: 'center' });
+      },
+    },
+    blackfriday: {
+      name: 'בלאק פריידי', icon: '🖤', bg: ['#3a95ff', '#0a5ce0', '#0039a6'], open: 'טירוף המבצעים מגיע לסופר סטאר!', emo: '🔥🖤🖤', tag: 'טירוף מבצעים',
+      decor(g) { for (let i = 0; i < 26; i++) { const x = (i * 197) % W, y = 300 + ((i * 131) % 520); g.fillStyle = ['rgba(246,199,68,.55)', 'rgba(255,255,255,.4)', 'rgba(17,24,39,.35)'][i % 3]; g.save(); g.translate(x, y); g.rotate(i); g.fillRect(-6, -3, 12, 6); g.restore(); } },
+      badge(g, S) {
+        gift(g, 26, 26, 78, '#111827', '#d4a017', -0.2); gift(g, 590, 40, 84, '#f8fafc', '#2563eb', 0.15); gift(g, 610, 190, 56, '#111827', '#cbd5e1', -0.1);
+        g.save(); ltr(g); g.translate(95, 70); g.rotate(-0.1); font(g, 'italic 900', 112); g.textAlign = 'left'; g.lineJoin = 'round';
+        const gr = g.createLinearGradient(0, 0, 0, 220); gr.addColorStop(0, '#fff3a3'); gr.addColorStop(0.5, '#facc15'); gr.addColorStop(1, '#d97706');
+        g.shadowColor = 'rgba(0,0,0,.4)'; g.shadowBlur = 14; g.shadowOffsetY = 6;
+        g.strokeStyle = '#1e293b'; g.lineWidth = 14; g.strokeText('BLACK', 0, 100); g.strokeText('FRIDAY', 26, 205);
+        g.shadowColor = 'transparent'; g.fillStyle = gr; g.fillText('BLACK', 0, 100); g.fillText('FRIDAY', 26, 205); g.restore();
+        pill(g, S.tag, 315, 296, { bg: '#6d28d9', fg: '#fff', px: 38, rot: -0.08, align: 'center', border: '#fff' });
+      },
+    },
+    shuk: {
+      name: 'סופר שוק', icon: '🍅', bg: ['#3a95ff', '#0a5ce0', '#0039a6'], open: 'סופר שוק בסופר סטאר!', emo: '🍅🥒🍋', tag: '',
+      decor() {},
+      badge(g, S) {
+        pill(g, 'סופר סטאר', 565, 78, { bg: '#f59e0b', fg: '#0b2a6b', px: 50, rot: -0.02, pad: 22 });
+        head(g, 'סופר שוק!', 565, 225, 130, '#fff', '#0b2a6b', 12);
+        if (S.tag) { g.save(); rtl(g); font(g, 800, 38); g.textAlign = 'right'; g.fillStyle = '#fff'; g.fillText(S.tag, 560, 292); g.restore(); }
+      },
+    },
+    weekly: {
+      name: 'מבצעי השבוע', icon: '⭐', bg: ['#3a95ff', '#0a5ce0', '#0039a6'], open: 'מבצעי השבוע בסופר סטאר!', emo: '⭐🛒', tag: 'רק השבוע!',
+      decor(g) { [[80, 420, 16], [1000, 380, 20], [990, 760, 14], [90, 800, 12]].forEach((s) => star(g, s[0], s[1], s[2], 'rgba(250,204,21,.5)')); },
+      badge(g, S) {
+        pill(g, 'מבצעי השבוע', 565, 110, { bg: '#facc15', fg: '#0b2a6b', px: 76, rot: -0.03, pad: 30 });
+        if (S.tag) head(g, S.tag, 560, 260, 70, '#fff', '#0b2a6b', 8);
+      },
+    },
+    ramadan: {
+      name: 'רמדאן / עיד', icon: '🌙', bg: ['#4b3a9e', '#2a1b6b', '#140c3d'], open: 'מבצעי רמדאן בסופר סטאר! رمضان كريم', emo: '🌙✨', tag: 'رمضان كريم',
+      decor(g) { [[90, 400, 12], [1000, 360, 16], [960, 780, 10], [130, 820, 14], [620, 310, 9]].forEach((s) => star(g, s[0], s[1], s[2], 'rgba(246,199,68,.6)')); },
+      badge(g, S) {
+        crescent(g, 95, 85, 58); star(g, 175, 60, 14, '#f6c744');
+        head(g, 'רמדאן כרים', 565, 215, 104, gold(g, 120, 220), '#2a1b6b', 6);
+        if (S.tag) { g.save(); rtl(g); font(g, 800, 48); g.textAlign = 'right'; g.fillStyle = '#fff'; g.fillText(S.tag, 560, 290); g.restore(); }
+      },
+    },
+    hanukka: {
+      name: 'חנוכה', icon: '🕎', bg: ['#3b82f6', '#1d4ed8', '#0b1f5c'], open: 'מבצעי חנוכה בסופר סטאר!', emo: '🕎✨', tag: 'חג אורים שמח',
+      decor(g) { [[70, 400, 22, 0.16], [1000, 420, 28, 0.16], [980, 760, 20, 0.14]].forEach((f) => flake(g, ...f)); },
+      badge(g, S) {
+        candles(g, 150, 130, 9, 48);
+        head(g, 'חנוכה שמח', 565, 250, 112, gold(g, 160, 260), '#0b1f5c', 8);
+        pill(g, S.tag, 330, 302, { bg: '#fff', fg: '#1d4ed8', px: 32, align: 'center' });
+      },
+    },
+    rosh: {
+      name: 'ראש השנה', icon: '🍎', bg: ['#c81e3a', '#8a0f22', '#4a0712'], open: 'מבצעי ראש השנה בסופר סטאר! שנה טובה', emo: '🍎🍯', tag: 'שנה טובה ומתוקה',
+      decor(g) { [[90, 420, 14], [1000, 380, 18], [970, 780, 12]].forEach((s) => star(g, s[0], s[1], s[2], 'rgba(246,199,68,.45)')); },
+      badge(g, S) {
+        pomegranate(g, 100, 95, 52);
+        head(g, 'שנה טובה', 565, 220, 124, gold(g, 120, 230), '#4a0712', 6);
+        pill(g, S.tag, 330, 292, { bg: '#f6c744', fg: '#4a0712', px: 34, align: 'center', rot: -0.03 });
+      },
+    },
+    pesach: {
+      name: 'פסח', icon: '🌸', bg: ['#14b8a6', '#0f766e', '#064e3b'], open: 'מבצעי פסח בסופר סטאר! חג שמח', emo: '🌸🍷', tag: 'חג חירות שמח',
+      decor(g) { [[80, 410, 26, 'rgba(251,207,232,.5)'], [1000, 400, 30, 'rgba(255,255,255,.35)'], [980, 790, 22, 'rgba(251,207,232,.45)'], [110, 800, 20, 'rgba(255,255,255,.3)']].forEach((f) => flower(g, ...f)); },
+      badge(g, S) {
+        flower(g, 90, 80, 44, '#f9a8d4'); flower(g, 165, 130, 30, '#fff');
+        head(g, 'חג פסח שמח', 565, 220, 108, gold(g, 120, 230), '#064e3b', 6);
+        pill(g, S.tag, 330, 292, { bg: '#fff', fg: '#0f766e', px: 34, align: 'center', rot: -0.03 });
+      },
+    },
+    summer: {
+      name: 'קיץ', icon: '☀️', bg: ['#22d3ee', '#0891b2', '#0c4a6e'], open: 'מבצעי קיץ בסופר סטאר!', emo: '☀️🍉', tag: 'מרעננים את הקיץ',
+      decor() {},
+      badge(g, S) {
+        sun(g, 95, 95, 46);
+        head(g, 'מבצעי קיץ', 565, 225, 124, '#fff', '#0c4a6e', 12);
+        pill(g, S.tag, 330, 292, { bg: '#facc15', fg: '#0c4a6e', px: 34, align: 'center', rot: -0.03 });
+      },
+    },
+  };
+
+  /* ---------- the data: the site's catalog and promotions ---------- */
+  let D = null, Dp = null;
+  function data() {
+    if (D && Date.now() - D.at < 5 * 60e3) return Promise.resolve(D);
+    if (Dp) return Dp;
+    const get = (f) => fetch('data/' + f + '?v=' + new Date().toISOString().slice(0, 16), { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+    // 04/12/2026: + the future promotions (start after today; the club page's session only — never in the site's files)
+    const fut = API ? API({ action: 'clubCatalogFuture' }).catch(() => null) : Promise.resolve(null);
+    Dp = Promise.all([get('promos-he.json'), get('products-he.json'), fut]).then(([pr, pp, fu]) => {
+      const obj = (f) => f.rows.map((r) => Object.fromEntries(f.cols.map((c, i) => [c, r[i] == null ? '' : String(r[i])])));
+      const today = isoToday();
+      const promos = obj(pr).filter((o) => { const v = fromDmy(o.Valid); return !v || v >= today; });
+      if (fu && fu.ok && Array.isArray(fu.rows)) obj(fu).forEach((o) => { o._future = true; promos.push(o); });
+      const prods = new Map(), list = obj(pp);
+      for (const p of list) prods.set(nb(p.Barcode), p);
+      const byCode = new Map(), keys = new Set();
+      for (const o of promos) {
+        let a = []; try { a = JSON.parse(o.AllBarcodes || '[]'); } catch (_) { a = []; }
+        o._bcs = (a.length ? a : [o.Barcode]).map(String).filter(Boolean); o._keys = new Set(o._bcs.map(nb));
+        o._keys.forEach((k) => keys.add(k));
+        if (o.PromoCode && !byCode.has(o.PromoCode)) byCode.set(o.PromoCode, o);
+      }
+      D = { promos, prods, list, byCode, keys, at: Date.now() }; Dp = null;
+      return D;
+    }).catch((x) => { Dp = null; throw x; });
+    return Dp;
+  }
+  const promosFor = (bc) => D.promos.filter((o) => o._keys.has(nb(bc)));
+
+  // a price at the end of a line / a promotion's description: "… 3 ק"ג ב 10 ש"ח", "… 2 ב 10", "… 19.90 ש"ח", "… ב-10"
+  const PRICE_RE = /\s*(?:(\d+(?:\.\d+)?)\s*(ק"ג|קג|ק״ג|יח'?|יח׳|קופסה|קופסאות|מארז|מארזים|צרור|צרורות|שקית|שקיות|בקבוק|בקבוקים)?\s*)?ב[-\s]*(\d+(?:\.\d+)?)\s*(ש"ח|ש״ח|ש"|ש|₪)?\s*$|\s+(\d+(?:\.\d+)?)\s*(ש"ח|ש״ח|₪)\s*$/;
+  function parsePrice(s) {
+    const m = PRICE_RE.exec(s);
+    if (!m) return null;
+    if (m[5]) return { at: m.index, qty: '', unit: '', price: m[5] };
+    let unit = m[2] || '';
+    if (/^ק/.test(unit)) unit = 'ק"ג'; else if (/^יח/.test(unit)) unit = "יח'"; else if (/^קופס/.test(unit)) unit = 'קופסה'; else if (/^מארז/.test(unit)) unit = 'מארז'; else if (/^צרור/.test(unit)) unit = 'צרור'; else if (/^שקי/.test(unit)) unit = 'שקית'; else if (/^בקבוק/.test(unit)) unit = 'בקבוק';
+    return { at: m.index, qty: m[1] || '', unit, price: m[3] };
+  }
+  /** the name on two lines: the size ("250 גרם", "3 ליטר", "32 גלילים") goes down; a long name splits in the middle */
+  function split(name) {
+    const w = String(name || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+    const i = w.findIndex((x, k) => k > 0 && /^\d/.test(x));
+    if (i > 0) return [w.slice(0, i).join(' '), w.slice(i).join(' ')];
+    const s = w.join(' ');
+    if (s.length <= 13 || w.length < 2) return [s, ''];
+    let best = 1, bd = 1e9;
+    for (let k = 1; k < w.length; k++) { const d = Math.abs(w.slice(0, k).join(' ').length - w.slice(k).join(' ').length); if (d < bd) { bd = d; best = k; } }
+    return [w.slice(0, best).join(' '), w.slice(best).join(' ')];
+  }
+  function candidates(q) {
+    q = q.trim();
+    if (/^#\d+$/.test(q)) { const o = D.byCode.get(q.slice(1)); return o ? [{ bc: o._bcs[0], promo: o }] : []; }
+    if (/^\d+$/.test(q)) {
+      const k = nb(q);
+      if (D.prods.has(k)) return [{ bc: D.prods.get(k).Barcode }];
+      if (D.byCode.has(q)) { const o = D.byCode.get(q); return [{ bc: o._bcs[0], promo: o }]; }
+      const pr = D.promos.find((o) => o._keys.has(k)); if (pr) return [{ bc: q, promo: pr }];
+      if (q.length >= 4 && q.length <= 7) {
+        const hit = D.list.filter((p) => nb(p.Barcode).endsWith(k));
+        hit.sort((a, b) => (D.keys.has(nb(b.Barcode)) ? 1 : 0) - (D.keys.has(nb(a.Barcode)) ? 1 : 0) || a.Name.length - b.Name.length);
+        return hit.slice(0, 15).map((p) => ({ bc: p.Barcode }));
+      }
+      return [];
+    }
+    const words = q.replace(/["״']/g, '').split(/\s+/).filter(Boolean);
+    const has = (s) => { s = String(s || '').replace(/["״']/g, ''); return words.every((w) => s.includes(w)); };
+    const hit = D.list.filter((p) => has(p.Name));
+    hit.sort((a, b) => (D.keys.has(nb(b.Barcode)) ? 1 : 0) - (D.keys.has(nb(a.Barcode)) ? 1 : 0) ||
+      (a.Name.startsWith(words[0]) ? 0 : 1) - (b.Name.startsWith(words[0]) ? 0 : 1) || a.Name.length - b.Name.length);
+    const out = hit.slice(0, 15).map((p) => ({ bc: p.Barcode }));
+    if (!out.length) D.promos.filter((o) => has(o.PrintName) || has(o.Discreption) || has(o.Name)).slice(0, 10).forEach((o) => out.push({ bc: o._bcs[0], promo: o }));
+    return out;
+  }
+  function build(c, over) {
+    const bc = String(c.bc), p = D.prods.get(nb(bc)), pr = c.promo || promosFor(bc)[0] || null;
+    const it = { bc, promo: !!pr, name: '', n1: '', n2: '', qty: '', unit: '', price: '', note: '', src: IMG_SB + encodeURIComponent(bc.trim().replace(/\.0$/, '')) + '.webp', from: '', to: '' };
+    if (pr) {
+      const desc = String(pr.Discreption || pr.Name || '').trim(), m = parsePrice(desc);
+      const weight = Number(pr.Quanity) > 0 && Number(pr.Quanity) < 1;
+      it.name = String(pr.PrintName || '').trim() || (m ? desc.slice(0, m.at).trim() : desc) || pr.Name;
+      if (m) { it.qty = m.qty; it.unit = m.unit; it.price = m.price; }
+      else { const n = Number(pr.Quanity); it.qty = n > 1 ? String(n) : ''; it.price = n > 1 ? pr.PriceDiscount : (pr.UnitPrice || pr.PriceDiscount); }
+      if (!it.unit) it.unit = weight || nb(bc).length <= 6 ? 'ק"ג' : "יח'";
+      if (!it.qty) it.qty = '1';
+      it.note = String(pr.PromoNote || '').split('|').map((x) => x.trim()).filter((x) => x && !/9{4,}/.test(x)).join(' · ');
+      it.from = fromDmy(pr.ValidFrom); it.to = fromDmy(pr.Valid); it.future = !!pr._future;
+    } else if (p) {
+      it.name = p.Name; it.price = p.Price; it.qty = '1'; it.unit = nb(bc).length <= 6 ? 'ק"ג' : "יח'";
+    } else it.name = c.name || bc;
+    if (over) { it.qty = over.qty || '1'; it.unit = over.unit || it.unit || "יח'"; it.price = over.price; it.promo = true; }
+    it.price = money(it.price);
+    [it.n1, it.n2] = split(it.name.replace(/\s*\d+(\.\d+)?\s*(ש"ח|ש״ח|₪)\s*$/, ''));
+    return it;
+  }
+
+  /* ---------- the photos: the white background cut out ---------- */
+  const imgP = new Map();
+  function loadImg(src) {
+    if (!imgP.has(src)) imgP.set(src, new Promise((res, rej) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => rej(new Error('no image')); i.src = src; }));
+    return imgP.get(src);
+  }
+  const cutP = new Map();
+  function photo(src) {
+    if (!cutP.has(src)) cutP.set(src, loadImg(src).then((img) => cutout(img)).catch(() => null));
+    return cutP.get(src);
+  }
+  /** → { cv, box, cut } — the image on a canvas, the box of what is not background, cut = the background removed */
+  function cutout(img) {
+    const k = Math.min(1, 900 / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, w, h);
+    let id; try { id = g.getImageData(0, 0, w, h); } catch (_) { return { cv, box: [0, 0, w, h], cut: false }; }
+    const d = id.data, N = w * h;
+    const clear = (i) => d[i * 4 + 3] < 24;
+    const white = (i) => { const r = d[i * 4], gg = d[i * 4 + 1], b = d[i * 4 + 2]; return d[i * 4 + 3] < 24 || (r > 214 && gg > 214 && b > 214 && Math.max(r, gg, b) - Math.min(r, gg, b) < 16); };
+    const edge = []; for (let x = 0; x < w; x++) edge.push(x, (h - 1) * w + x); for (let y = 1; y < h - 1; y++) edge.push(y * w, y * w + w - 1);
+    const nClear = edge.filter(clear).length, nWhite = edge.filter(white).length;
+    const bbox = () => { let x0 = w, y0 = h, x1 = -1, y1 = -1; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 40) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } return x1 < 0 ? [0, 0, w, h] : [x0, y0, x1 - x0 + 1, y1 - y0 + 1]; };
+    if (nClear > edge.length * 0.5) return { cv, box: bbox(), cut: true };   // already without a background
+    if (nWhite < edge.length * 0.55) return { cv, box: [0, 0, w, h], cut: false };
+    const seen = new Uint8Array(N), st = new Int32Array(N); let sp = 0, n = 0;
+    for (const i of edge) if (!seen[i] && white(i)) { seen[i] = 1; st[sp++] = i; }
+    while (sp) {
+      const i = st[--sp]; n++; const x = i % w;
+      const nb4 = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w];
+      for (const j of nb4) if (j >= 0 && j < N && !seen[j] && white(j)) { seen[j] = 1; st[sp++] = j; }
+    }
+    if (n < N * 0.04 || n > N * 0.96) return { cv, box: [0, 0, w, h], cut: false };
+    for (let i = 0; i < N; i++) if (seen[i]) d[i * 4 + 3] = 0;
+    // soften the edge: a light pixel that touches the removed background — half transparent
+    for (let i = 0; i < N; i++) {
+      if (seen[i]) continue; const x = i % w;
+      if ((x > 0 && seen[i - 1]) || (x < w - 1 && seen[i + 1]) || (i >= w && seen[i - w]) || (i + w < N && seen[i + w])) {
+        const m = Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]); if (m > 200) d[i * 4 + 3] = 110; else if (m > 170) d[i * 4 + 3] = 190;
+      }
+    }
+    g.putImageData(id, 0, 0);
+    return { cv, box: bbox(), cut: true };
+  }
+  let logoP = null;
+  const logo = () => (logoP = logoP || loadImg('logo.png').catch(() => null));
+
+  /* ---------- one image ---------- */
+  function background(g, T) {
+    const gr = g.createRadialGradient(W / 2, W * 0.48, 40, W / 2, W * 0.5, W * 0.8);
+    gr.addColorStop(0, T.bg[0]); gr.addColorStop(0.55, T.bg[1]); gr.addColorStop(1, T.bg[2]);
+    g.fillStyle = gr; g.fillRect(0, 0, W, W);
+    const sh = g.createLinearGradient(0, 800, 0, W); sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,.22)');
+    g.fillStyle = sh; g.fillRect(0, 800, W, W - 800);
+    T.decor(g);
+  }
+  async function drawLogo(g, x, y, w) {
+    const L = await logo(); if (!L) return;
+    const h = w * L.naturalHeight / L.naturalWidth;
+    g.save(); g.shadowColor = 'rgba(0,0,0,.25)'; g.shadowBlur = 14; g.drawImage(L, x, y, w, h); g.restore();
+  }
+  function drawPhoto(g, ph, x, y, w, h) {
+    if (!ph) {
+      g.save(); g.setLineDash([16, 12]); g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 4; rr(g, x + 160, y + 40, w - 320, h - 80, 30); g.stroke();
+      rtl(g); font(g, 800, 42); g.fillStyle = 'rgba(255,255,255,.85)'; g.textAlign = 'center'; g.fillText('אין תמונה — העלו תמונה', x + w / 2, y + h / 2 + 14); g.restore();
+      return;
+    }
+    const [bx, by, bw, bh] = ph.box, pad = ph.cut ? 0 : 30;
+    const s = Math.min((w - pad * 2) / bw, (h - pad * 2) / bh, ph.cut ? 3 : 2.4);
+    const dw = bw * s, dh = bh * s, dx = x + (w - dw) / 2, dy = y + (h - dh) / 2;
+    g.save();
+    const glow = g.createRadialGradient(W / 2, y + h / 2, 30, W / 2, y + h / 2, Math.max(dw, dh) * 0.75);
+    glow.addColorStop(0, 'rgba(255,255,255,.22)'); glow.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = glow; g.fillRect(0, y - 60, W, h + 120);
+    if (!ph.cut) { g.shadowColor = 'rgba(0,0,0,.3)'; g.shadowBlur = 30; g.shadowOffsetY = 12; rr(g, dx - pad, dy - pad, dw + pad * 2, dh + pad * 2, 34); g.fillStyle = '#fff'; g.fill(); g.shadowColor = 'transparent'; }
+    else { g.shadowColor = 'rgba(0,0,0,.38)'; g.shadowBlur = 34; g.shadowOffsetY = 16; }
+    g.drawImage(ph.cv, bx, by, bw, bh, dx, dy, dw, dh);
+    g.restore();
+  }
+  /** the name at the bottom right — as wide as the room the price leaves (priceEnd: where the price ends, from the left) */
+  function drawName(g, it, priceEnd) {
+    const lines = [it.n1, it.n2].map((s) => String(s || '').trim()).filter(Boolean);
+    g.save(); rtl(g); g.textAlign = 'right'; g.fillStyle = '#fff'; g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 8;
+    const sz = [70, 52], maxW = Math.max(300, Math.min(480, W - 60 - (priceEnd || 0) - 36));
+    lines.forEach((s, i) => {
+      let p = lines.length === 1 ? 78 : sz[i]; font(g, i ? 700 : 900, p);
+      while (p > 28 && g.measureText(s).width > maxW) { p -= 2; font(g, i ? 700 : 900, p); }
+      const y = lines.length === 1 ? 985 : (i ? 1000 : 930);
+      g.fillText(s, W - 60, y);
+    });
+    g.restore();
+  }
+  /** the deal at the bottom left — read right to left: [qty] [unit ב-] [price, the agorot raised] [₪] */
+  function drawPrice(g, it) {
+    const pr = money(it.price); if (!pr) return 60;
+    const [int, dec] = pr.split('.'), cents = dec && dec !== '00' ? dec : '';
+    const unitWord = it.qty ? (it.unit ? it.unit + ' ב-' : 'ב-') : (it.unit ? 'ל' + it.unit : '');
+    const T = [];   // left to right
+    T.push({ t: '₪', w: 700, p: 40, dy: 0 });
+    T.push({ t: int, w: 900, p: 170, dy: 0, gap: 4 });
+    if (cents) T.push({ t: cents, w: 900, p: 70, dy: -86, u: true, gap: 4 });
+    if (unitWord) T.push({ t: unitWord, w: 800, p: 50, dy: -6, rtl: true, gap: 20 });
+    if (it.qty) T.push({ t: String(it.qty), w: 900, p: 130, dy: 0, gap: 14 });
+    g.save(); ltr(g);
+    const mw = (o) => { font(g, o.w, o.p); return g.measureText(o.t).width; };
+    let tot = 0; T.forEach((o) => { tot += mw(o) + (o.gap || 0); });
+    const k = Math.min(1, 520 / tot);
+    let x = 60; const base = 1008;
+    g.fillStyle = '#fff'; g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 10; g.textAlign = 'left';
+    T.forEach((o) => {
+      x += (o.gap || 0) * k; const p = o.p * k; font(g, o.w, p);
+      if (o.rtl) rtl(g); else ltr(g);
+      const ww = g.measureText(o.t).width;
+      if (o.rtl) { g.textAlign = 'right'; g.fillText(o.t, x + ww, base + o.dy * k); g.textAlign = 'left'; } else g.fillText(o.t, x, base + o.dy * k);
+      if (o.u) g.fillRect(x, base + o.dy * k + 8 * k, ww, 6 * k);
+      x += ww;
+    });
+    g.restore();
+    return x;
+  }
+  function drawNote(g, it) {
+    const s = String(it.note || '').trim(); if (!s) return;
+    g.save(); rtl(g); g.textAlign = 'left'; g.fillStyle = 'rgba(255,255,255,.9)'; font(g, 600, 26);
+    let t = '*' + s; while (t.length > 4 && g.measureText(t).width > 560) t = t.slice(0, -2);
+    if (t !== '*' + s) t += '…';
+    g.textAlign = 'right';
+    g.fillText(t, 60 + Math.min(560, g.measureText(t).width), 1052); g.restore();
+  }
+  async function renderCard(it, cv) {
+    cv.width = cv.height = W; const g = cv.getContext('2d'); const T = THEMES[S.theme] || THEMES.weekly;
+    background(g, T); T.badge(g, S);
+    await drawLogo(g, W - 50 - 270, 26, 270);
+    drawPhoto(g, await photo(it.src), 90, 330, 900, 500);
+    const end = drawPrice(g, it); drawName(g, it, end); drawNote(g, it);
+  }
+  async function renderCover(cv) {
+    cv.width = cv.height = W; const g = cv.getContext('2d'); const T = THEMES[S.theme] || THEMES.weekly;
+    background(g, T);
+    g.save(); const sc = 1.5; g.translate((W - 560 * sc) / 2 - 20 * sc, 30); g.scale(sc, sc); T.badge(g, S); g.restore();
+    const dates = S.cover || coverDates();
+    pill(g, dates, W / 2, 560, { bg: '#fff', fg: '#0b2a6b', px: 48, align: 'center' });
+    const pics = (await Promise.all(S.items.slice(0, 4).map((it) => photo(it.src)))).filter(Boolean);
+    const n = pics.length, cw = 230;
+    pics.forEach((ph, i) => drawPhoto(g, ph, W / 2 - (n * cw) / 2 + i * cw, 625, cw, 230));
+    await drawLogo(g, W / 2 - 150, 868, 300);
+  }
+  // the dates kept left to right inside the Hebrew line (an LTR isolate), else they come out reversed ("06/12–03/12")
+  const coverDates = () => (S.from && S.to ? dayOf(S.from) + '–' + dayOf(S.to) + ' ⁦' + dm(S.from) + '–' + dm(S.to) + '⁩' : '');
+
+  /* ---------- the text ---------- */
+  function priceText(it) {
+    const p = money(it.price); if (!p) return '';
+    const v = p.endsWith('.00') ? p.slice(0, -3) : p;
+    return (it.qty ? it.qty + ' ' + (it.unit ? it.unit + ' ' : '') + 'ב-' : '') + v + ' ₪';
+  }
+  function caption() {
+    const T = THEMES[S.theme] || THEMES.weekly;
+    const L = [(S.open || T.open) + ' ' + T.emo];
+    if (S.from && S.to) L.push('(' + dayOf(S.from) + ' ' + dmy(S.from) + ' - ' + dayOf(S.to) + ' ' + dmy(S.to) + ')');
+    if (S.list) { L.push(''); S.items.filter((it) => priceText(it)).forEach((it) => L.push('✅ ' + [it.n1, it.n2].filter(Boolean).join(' ') + ' — ' + priceText(it))); L.push(''); }
+    L.push('📍' + SHOP.place + ' ☎️ ' + SHOP.phone);
+    L.push('וויז ' + SHOP.waze);
+    L.push('🟡 ' + TERMS(dmy(S.to) || '—'));
+    return L.join('\n');
+  }
+
+  /* ---------- the state and the page ---------- */
+  const S = Object.assign({ theme: 'weekly', from: isoToday(), to: isoToday(3), tag: null, open: '', cover: '', list: false, lines: '', items: [] }, (() => { try { const x = JSON.parse(ls.get('fbPostDraft') || '{}'); delete x.items; return x; } catch (_) { return {}; } })());
+  const save = () => ls.set('fbPostDraft', JSON.stringify({ theme: S.theme, from: S.from, to: S.to, tag: S.tag, open: S.open, cover: S.cover, list: S.list, lines: S.lines }));
+  if (S.tag == null) S.tag = THEMES[S.theme] ? THEMES[S.theme].tag : '';
+  let root = null, capDirty = false;
+
+  async function fontsReady() {
+    if (!document.fonts || !document.fonts.load) return;
+    try { await Promise.all(['900 60px Heebo', '800 60px Heebo', '700 60px Heebo', '600 30px Heebo', '400 60px "Great Vibes"'].map((f) => document.fonts.load(f, 'אבג Abc'))); } catch (_) {}
+  }
+
+  let API = null;   // the club page's api() (its session) — for publishing straight onto the page
+  function mount(el, opt) {
+    root = el; API = (opt && opt.api) || null;
+    if (!document.querySelector('link[data-fbfonts]')) {
+      const l = document.createElement('link'); l.rel = 'stylesheet'; l.dataset.fbfonts = '1';
+      l.href = 'https://fonts.googleapis.com/css2?family=Heebo:wght@600;700;800;900&family=Great+Vibes&display=swap'; document.head.appendChild(l);
+    }
+    if (!document.getElementById('fbCss')) document.head.insertAdjacentHTML('beforeend', '<style id="fbCss">' +
+      '.fb-th{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:6px}.fb-th button{border:2px solid #dbe3ec;border-radius:12px;padding:8px 4px;background:#fff;font:inherit;font-weight:800;cursor:pointer;display:grid;gap:2px;justify-items:center}' +
+      '.fb-th button i{display:block;width:100%;height:26px;border-radius:8px}.fb-th button.on{border-color:#0076DA;box-shadow:0 0 0 3px #bfdbfe}' +
+      '.fb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}.fb-it{border:1px solid #e5e7eb;border-radius:12px;padding:8px;background:#fafcff}' +
+      '.fb-it canvas,.fb-cov canvas{width:100%;height:auto;border-radius:10px;display:block}.fb-it .g2{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:6px}.fb-it .g3{display:grid;grid-template-columns:.7fr 1fr 1fr;gap:4px;margin-top:4px}' +
+      '.fb-it input,.fb-it select{font-size:13px;padding:5px 6px;width:100%;min-width:0;box-sizing:border-box}.fb-it .g2>*,.fb-it .g3>*{min-width:0}.fb-it .acts{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}.fb-it .acts .btn{padding:4px 8px;font-size:12.5px}.fb-it .bc{font-size:11.5px;color:#64748b;direction:ltr;text-align:right}' +
+      '.fb-tag{display:inline-block;border-radius:99px;padding:1px 8px;font-size:11.5px;font-weight:800}.fb-tag.p{background:#fff7ed;color:#c2410c}.fb-tag.r{background:#f1f5f9;color:#334155}.fb-tag.x{background:#fef2f2;color:#b91c1c}' +
+      '</style>');
+    draw();
+  }
+
+  function draw() {
+    const T = THEMES[S.theme];
+    root.innerHTML =
+      '<div class="box"><h4>📘 פוסט לפייסבוק — באותו פורמט של הפוסטים בדף</h4><div class="note">בוחרים תקופה, רושמים את המוצרים (שם או קוד), והמערכת מושכת את המוצר, המחיר והתמונה ובונה את התמונות והטקסט. לפני ההורדה אפשר לתקן כל כרטיס.</div></div>' +
+      (API ? '<div class="box" id="fbAuto"><h4>🤖 פרסום אוטומטי</h4><div class="note">טוען…</div></div>' : '') +
+      '<div class="box"><h4>1. התקופה והתאריכים</h4><div class="fb-th">' + Object.keys(THEMES).map((k) => { const t = THEMES[k]; return '<button data-th="' + k + '" class="' + (k === S.theme ? 'on' : '') + '"><i style="background:radial-gradient(circle at 50% 40%,' + t.bg[0] + ',' + t.bg[2] + ')"></i>' + t.icon + ' ' + e(t.name) + '</button>'; }).join('') + '</div>' +
+      '<div class="row" style="margin-top:10px"><label class="c">מתאריך<input type="date" id="fbFrom" value="' + e(S.from) + '"></label><label class="c">עד תאריך<input type="date" id="fbTo" value="' + e(S.to) + '"></label>' +
+      '<label class="c" style="flex:2 1 200px">תגית בכותרת התמונה<input type="text" id="fbTag" value="' + e(S.tag) + '" placeholder="' + e(T.tag || 'ריק — בלי תגית') + '"></label></div>' +
+      '<div class="row" style="margin-top:6px"><label class="c" style="flex:2 1 260px">שורת הפתיחה של הפוסט<input type="text" id="fbOpen" value="' + e(S.open) + '" placeholder="' + e(T.open) + '"></label>' +
+      '<label class="c">התאריכים בתמונת הפתיחה<input type="text" id="fbCover" value="' + e(S.cover) + '" placeholder="' + e(coverDates() || 'חמישי–ראשון 03/12–06/12') + '"></label></div></div>' +
+      '<div class="box"><h4>2. המוצרים</h4>' +
+      // 04/12/2026 (the owner: "type a barcode and get the product and its picture, not write everything"): one code → a card at once
+      '<form id="fbQuick" class="row" autocomplete="off" style="align-items:stretch"><input type="text" id="fbBc" inputmode="numeric" enterkeyhint="go" placeholder="הקלידו או סרקו ברקוד ולחצו Enter — המוצר נוסף מיד" style="flex:1 1 220px;font-size:16px;padding:10px 12px">' +
+      '<button type="button" class="btn" id="fbAbc" title="חיפוש לפי שם">אבג</button><button type="submit" class="btn primary">➕ הוספה</button></form><div id="fbQRes" class="note" style="margin-top:6px;min-height:1.2em"></div>' +
+      '<details style="margin-top:6px"' + (S.lines ? ' open' : '') + '><summary style="cursor:pointer;font-weight:700;font-size:13.5px">📝 או רשימה שלמה בבת אחת</summary>' +
+      '<div class="note" style="margin-top:6px">שורה לכל מוצר: ברקוד, 6 הספרות האחרונות, קוד מבצע עם # (למשל #7939377) או שם. מוצר במבצע מקבל את מחיר המבצע. אפשר לרשום מחיר בסוף השורה: <b>כרוב בלדי 3 ק"ג ב 10</b> · <b>טחינה אלהילאל 19.90 ₪</b></div>' +
+      '<textarea id="fbLines" rows="8" style="margin-top:8px" placeholder="777004&#10;עגבניה 3 ק&quot;ג ב 10&#10;#7939377&#10;שמן חמניות אסלי">' + e(S.lines) + '</textarea>' +
+      '<div class="row" style="margin-top:8px"><button class="btn primary" id="fbGo">🔎 משיכת המוצרים ובניית התמונות</button><button class="btn" id="fbAll">⭐ כל המבצעים הפעילים</button><span class="note" id="fbSt"></span></div></details></div>' +
+      '<div id="fbOut"></div>';
+    root.querySelectorAll('[data-th]').forEach((b) => b.addEventListener('click', () => {
+      const old = THEMES[S.theme]; S.theme = b.dataset.th;
+      if (!S.tag || S.tag === old.tag) S.tag = THEMES[S.theme].tag;
+      save(); draw(); if (S.items.length) renderAll();
+    }));
+    const bind = (id, f, re) => $(id).addEventListener('input', () => { S[f] = $(id).value; save(); if (re) reRenderSoon(re); });
+    bind('fbFrom', 'from', 'all'); bind('fbTo', 'to', 'cap');
+    // once the dates are changed by hand, the promotions' dates no longer replace them
+    ['fbFrom', 'fbTo'].forEach((id) => $(id).addEventListener('input', () => { S.datesSet = true; })); bind('fbTag', 'tag', 'all'); bind('fbOpen', 'open', 'cap'); bind('fbCover', 'cover', 'cover'); bind('fbLines', 'lines');
+    $('fbFrom').addEventListener('change', () => { $('fbCover').placeholder = coverDates(); });
+    $('fbTo').addEventListener('change', () => { $('fbCover').placeholder = coverDates(); reRenderSoon('cover'); });
+    $('fbGo').addEventListener('click', go);
+    $('fbQuick').addEventListener('submit', (ev) => { ev.preventDefault(); quick($('fbBc').value); });
+    $('fbAbc').addEventListener('click', () => { const i = $('fbBc'), t = i.inputMode !== 'text'; i.inputMode = t ? 'text' : 'numeric'; $('fbAbc').textContent = t ? '123' : 'אבג'; i.placeholder = t ? 'שם המוצר — למשל שמן חמניות' : 'הקלידו או סרקו ברקוד ולחצו Enter — המוצר נוסף מיד'; i.blur(); setTimeout(() => i.focus(), 50); });
+    $('fbAll').addEventListener('click', async () => {
+      $('fbSt').textContent = 'טוען מבצעים…';
+      try { await data(); } catch (_) { $('fbSt').textContent = 'לא הצלחתי לטעון את המבצעים — בדקו חיבור'; return; }
+      const seen = new Set(), L = [];
+      D.promos.forEach((o) => { if (o._future) return; const k = o.PromoCode || o._bcs[0]; if (seen.has(k)) return; seen.add(k); L.push(o.PromoCode ? '#' + o.PromoCode : o._bcs[0]); });
+      $('fbLines').value = S.lines = L.join('\n'); save();
+      $('fbSt').textContent = L.length + ' מבצעים פעילים ברשימה — אפשר למחוק שורות ואז "משיכת המוצרים"';
+    });
+    if (S.items.length) drawOut();
+    if (API) drawAuto();
+  }
+
+  /* ---------- 🤖 the automatic posting's settings (api clubFbAutoGet / clubFbAutoSet) ---------- */
+  async function drawAuto(saved) {
+    const box = $('fbAuto'); if (!box) return;
+    const r = saved || await API({ action: 'clubFbAutoGet' });
+    if (!$('fbAuto')) return;
+    if (!r || !r.ok) { box.innerHTML = '<h4>🤖 פרסום אוטומטי</h4><p class="bad">' + e((r && r.error) || 'שגיאה') + '</p>'; return; }
+    const c = r.cfg, opt = (v) => Object.keys(THEMES).map((k) => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + THEMES[k].icon + ' ' + e(THEMES[k].name) + '</option>').join('');
+    const when = (s) => { try { return new Date(s).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch (_) { return ''; } };
+    box.innerHTML = '<h4>🤖 פרסום אוטומטי לדף הפייסבוק</h4>' +
+      '<label style="display:flex;gap:8px;align-items:center;font-weight:800;font-size:15px"><input type="checkbox" id="faOn"' + (c.on ? ' checked' : '') + ' style="width:20px;height:20px"> מופעל — המערכת מפרסמת לבד, בלי אישור</label>' +
+      '<div class="note" style="margin:4px 0 8px">כל מבצע חדש שנפתח בקומקס מתפרסם פעם אחת. <b>מבצע קצר</b> (עד 7 ימים): פוסט אחד לכל תאריך התחלה, מתוזמן ל-20:00 בערב שלפני (מבצע שמתחיל ביום שני מקבל את תבנית השוק, וכל השאר את תבנית סוף השבוע). <b>מבצע ארוך</b>: אחרי שהתחיל, פוסט אחד ביום עם עד 20 מבצעים. כשמחכים פחות מ-15, מחכים עד שהוותיק שבהם מחכה יומיים. מבצעים שכבר רצים ברגע ההפעלה לא מתפרסמים. מחשב הקופה הראשית צריך להיות דולק, כי הוא בודק כל חצי שעה ומכין את הפוסטים.</div>' +
+      '<div class="row"><label class="c">שוק (יום שני)<select id="faMT">' + opt(c.marketTheme) + '</select></label><label class="c">תגית<input type="text" id="faMTag" value="' + e(c.marketTag) + '"></label>' +
+      '<label class="c">סוף שבוע (חמישי ואחר)<select id="faWT">' + opt(c.weekendTheme) + '</select></label><label class="c">תגית<input type="text" id="faWTag" value="' + e(c.weekendTag) + '"></label></div>' +
+      '<div class="row" style="margin-top:6px"><label class="c">מבצעים ארוכים<select id="faLT">' + opt(c.longTheme) + '</select></label><label class="c">תגית<input type="text" id="faLTag" value="' + e(c.longTag) + '"></label>' +
+      '<label class="c">משעה<select id="faLH">' + Array.from({ length: 13 }, (_, i) => i + 8).map((h) => '<option' + (h === c.longHour ? ' selected' : '') + '>' + h + '</option>').join('') + '</select></label>' +
+      '<button class="btn primary" id="faSave" style="align-self:end">💾 שמירה</button></div>' +
+      (c.on ? '<div style="margin-top:10px"><b>ממתינים:</b> ' + (r.jobs.length ? '<ul style="margin:4px 0;padding-inline-start:18px">' + r.jobs.map((j) => '<li>' + (j.kind === 'short' ? '⏱ קצר · מתחיל ' + e(j.from.slice(8, 10) + '/' + j.from.slice(5, 7)) : '📅 ארוכים') + ' · ' + j.n + ' מבצעים · ' + (j.due ? '<b>עכשיו</b>' : e(j.when)) +
+        '<div class="note">' + e(j.names.join(' · ')) + (j.n > j.names.length ? '…' : '') + '</div></li>').join('') + '</ul>' : '<span class="note">אין מבצעים חדשים שמחכים</span>') + '</div>' : '') +
+      (r.log.length ? '<details style="margin-top:6px"><summary style="cursor:pointer;font-weight:700">📜 מה פורסם (' + r.log.length + ')</summary><ul style="margin:4px 0;padding-inline-start:18px;font-size:13px">' + r.log.map((l) =>
+        '<li>' + e(when(l.at)) + ' · ' + (l.kind === 'on' ? 'הופעל (' + e(l.by || '') + ')' : (l.ok ? '✓ ' : '✗ ') + (l.kind === 'long' ? 'ארוכים' : 'קצר') + (l.n ? ' · ' + l.n + ' מבצעים' : '') + (l.scheduled ? ' · מתוזמן ל-' + e(when(l.scheduled)) : '') +
+          (l.url ? ' · <a href="' + e(l.url) + '" target="_blank" rel="noopener">לפוסט</a>' : '') + (l.error ? ' · <span class="bad">' + e(l.error) + '</span>' : '')) + '</li>').join('') + '</ul></details>' : '');
+    $('faSave').addEventListener('click', async () => {
+      const on = $('faOn').checked;
+      if (on && !c.on && !confirm('להפעיל פרסום אוטומטי?\n\nמעכשיו כל מבצע חדש מקומקס יתפרסם לבד בדף הפייסבוק, בלי אישור נוסף.\nמבצעים שכבר רצים עכשיו לא יתפרסמו.')) return;
+      $('faSave').disabled = true;
+      const x = await API({ action: 'clubFbAutoSet', cfg: { on, marketTheme: $('faMT').value, marketTag: $('faMTag').value, weekendTheme: $('faWT').value, weekendTag: $('faWTag').value, longTheme: $('faLT').value, longTag: $('faLTag').value, longHour: Number($('faLH').value) } });
+      if (!x || !x.ok) { $('faSave').disabled = false; return say((x && x.error) || 'השמירה נכשלה', 'err'); }
+      say(on ? 'הפרסום האוטומטי מופעל ✓' : 'נשמר ✓'); drawAuto();
+    });
+  }
+
+  /* one code → one card at once (a barcode, its last digits, #promotion code or a name; a price at the end overrides) */
+  async function quick(v) {
+    v = String(v || '').trim(); if (!v) return;
+    const box = $('fbQRes'); box.textContent = '🔎 מחפש ' + v + '…';
+    try { await data(); } catch (_) { box.innerHTML = '<span class="bad">לא הצלחתי לטעון את הקטלוג — בדקו חיבור</span>'; return; }
+    const pp = parsePrice(v), q = pp && pp.at > 0 && !/^\d+$/.test(v) ? v.slice(0, pp.at).trim() : v, over = pp && q !== v ? pp : null;
+    const c = candidates(q);
+    if (!c.length) { box.innerHTML = '<span class="bad">לא נמצא מוצר: ' + e(v) + '</span>'; $('fbBc').select(); return; }
+    if (c.length > 1) {   // a name or last digits that fit several — the user picks (⭐ = in a promotion now)
+      box.innerHTML = 'נמצאו ' + c.length + ' — בחרו:<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">' + c.map((x, k) => { const p = D.prods.get(nb(x.bc));
+        return '<button type="button" class="btn" data-pick="' + k + '" style="padding:4px 8px;font-size:12.5px">' + e(p ? p.Name : x.promo ? x.promo.PrintName || x.promo.Name : x.bc) + (D.keys.has(nb(x.bc)) ? ' ⭐' : '') + '</button>'; }).join('') + '</div>';
+      box.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => addItem(c[Number(b.dataset.pick)], over, v, c)));
+      return;
+    }
+    addItem(c[0], over, v, c);
+  }
+  function addItem(cand, over, line, alts) {
+    if (S.items.length >= 60) return say('עד 60 מוצרים בפוסט אחד', 'err');
+    const it = build(cand, over); it.q = line; it.over = over; it.alts = alts && alts.length ? alts : [cand];
+    const fresh = !S.items.length;   // the first card of a new post — an old list (kept from the last time) starts over
+    S.items.push(it);
+    S.lines = (!fresh && String(S.lines || '').trim() ? String(S.lines).trim() + '\n' : '') + (over || /^#/.test(line) ? line : it.bc); save();
+    if ($('fbLines')) $('fbLines').value = S.lines;
+    const fr = S.items.map((i) => i.from).filter(Boolean).sort(), to = S.items.map((i) => i.to).filter(Boolean).sort();
+    if (fr.length && to.length && !S.datesSet) { S.from = fr[fr.length - 1]; S.to = to[0]; $('fbFrom').value = S.from; $('fbTo').value = S.to; $('fbCover').placeholder = coverDates(); save(); }
+    $('fbQRes').innerHTML = '✓ נוסף (' + S.items.length + '): <b>' + e([it.n1, it.n2].filter(Boolean).join(' ')) + '</b> — ' + e(priceText(it) || 'בלי מחיר') + (it.over ? '' : it.future ? ' · 🕒 מבצע עתידי, מתחיל ' + e(dm(it.from)) : it.promo ? ' · מבצע' : ' · מחיר רגיל');
+    $('fbBc').value = ''; $('fbBc').focus();
+    drawOut();
+  }
+
+  async function go() {
+    const lines = String(S.lines || '').split(/\n/).map((s) => s.trim()).filter(Boolean);
+    if (!lines.length) return say('רשמו לפחות מוצר אחד', 'err');
+    if (lines.length > 60) return say('עד 60 מוצרים בפוסט אחד', 'err');
+    $('fbSt').textContent = 'טוען את הקטלוג…'; $('fbGo').disabled = true;
+    try { await data(); } catch (_) { $('fbSt').textContent = ''; $('fbGo').disabled = false; return say('לא הצלחתי לטעון את הקטלוג — בדקו חיבור', 'err'); }
+    const items = [];
+    for (const line of lines) {
+      const pp = parsePrice(line), q = pp && pp.at > 0 && !/^\d+$/.test(line) ? line.slice(0, pp.at).trim() : line;
+      const over = pp && q !== line ? pp : null;
+      const c = candidates(q);
+      if (!c.length) { items.push({ missing: true, q: line, n1: q, n2: '', bc: '', qty: over ? over.qty || '1' : '1', unit: over ? over.unit || "יח'" : "יח'", price: over ? money(over.price) : '', note: '', src: '', alts: [] }); continue; }
+      const it = build(c[0], over); it.q = line; it.over = over; it.alts = c; items.push(it);
+    }
+    // the dates: from the promotions found, when the user did not change them
+    const fr = items.map((i) => i.from).filter(Boolean).sort(), to = items.map((i) => i.to).filter(Boolean).sort();
+    if (fr.length && to.length && !S.datesSet) { S.from = fr[fr.length - 1]; S.to = to[0]; $('fbFrom').value = S.from; $('fbTo').value = S.to; save(); }
+    S.items = items; capDirty = false;
+    if ($('fbCover')) $('fbCover').placeholder = coverDates();
+    $('fbGo').disabled = false;
+    const miss = items.filter((i) => i.missing).length;
+    $('fbSt').textContent = items.length + ' מוצרים' + (miss ? ' · ' + miss + ' לא נמצאו (מסומנים באדום — אפשר להשלים ידנית)' : '');
+    drawOut();
+  }
+
+  function drawOut() {
+    const o = $('fbOut'); if (!o) return;
+    o.innerHTML =
+      '<div class="box"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h4 style="margin:0">3. התמונות (' + (S.items.length + 1) + ')</h4><button class="btn" id="fbClear" style="padding:4px 10px;font-size:12.5px">🗑 פוסט חדש</button></div><div class="note">הראשונה היא תמונת הפתיחה. לחיצה על שדה מתקנת את הכרטיס מיד. אם אין תמונה או שהיא לא טובה, מעלים תמונה אחרת.</div>' +
+      '<div class="fb-grid" style="margin-top:8px"><div class="fb-it fb-cov"><canvas id="fbCv"></canvas><div style="font-weight:800;margin-top:6px">⭐ תמונת פתיחה</div></div>' +
+      S.items.map((it, i) => itemHtml(it, i)).join('') + '</div></div>' +
+      '<div class="box"><h4>4. הטקסט של הפוסט</h4><label style="display:flex;gap:6px;align-items:center;font-size:13.5px"><input type="checkbox" id="fbList"' + (S.list ? ' checked' : '') + '> להוסיף לטקסט את רשימת המוצרים והמחירים</label>' +
+      '<textarea id="fbCap" rows="9" style="margin-top:6px"></textarea><div class="row" style="margin-top:6px"><button class="btn" id="fbCopy">📋 העתקת הטקסט</button><button class="btn" id="fbCapReset">↺ טקסט מחדש</button></div></div>' +
+      '<div class="box"><h4>5. פרסום בפייסבוק</h4><div id="fbDirect" style="margin-bottom:10px"></div><div class="bar" id="fbBarW" style="display:none;margin-bottom:8px"><i id="fbBar"></i></div>' +
+      '<div class="note" style="margin-bottom:6px">או בלי פרסום ישיר:</div><div class="row"><button class="btn" id="fbZip">⬇ הורדת כל התמונות (ZIP)</button>' +
+      (navigator.canShare ? '<button class="btn" id="fbShare">📤 שיתוף מהטלפון</button>' : '') +
+      '<span class="note" id="fbProg"></span></div>' +
+      '<div class="note" style="margin-top:8px">בהורדה: מעלים את התמונות לפי הסדר (00, 01, 02…) ומדביקים את הטקסט. בשיתוף מהטלפון הטקסט מועתק קודם, כי פייסבוק לא מקבל טקסט משיתוף, ואז מדביקים אותו בפוסט.</div></div>';
+    S.items.forEach((it, i) => bindItem(it, i));
+    $('fbList').addEventListener('change', () => { S.list = $('fbList').checked; save(); if (!capDirty) $('fbCap').value = caption(); });
+    $('fbCap').value = caption();
+    $('fbCap').addEventListener('input', () => { capDirty = true; });
+    $('fbCapReset').addEventListener('click', () => { capDirty = false; $('fbCap').value = caption(); });
+    $('fbCopy').addEventListener('click', copyCap);
+    $('fbZip').addEventListener('click', zip);
+    $('fbClear').addEventListener('click', () => { if (!confirm('לנקות את כל המוצרים ולהתחיל פוסט חדש?')) return; S.items = []; S.lines = ''; S.datesSet = false; capDirty = false; save(); draw(); });
+    if ($('fbShare')) $('fbShare').addEventListener('click', share);
+    paintFb(); if (API && !fbInfo) loadFbInfo();
+    renderAll();
+  }
+
+  /* ---------- straight onto the page: the recruitment's approved Facebook connection (api/club-fb.ts) ---------- */
+  let fbInfo = null, fbBusy = false;
+  async function loadFbInfo() { const r = await API({ action: 'clubFbInfo' }); fbInfo = r && r.ok ? r : { connected: false, err: (r && r.error) || 'שגיאה' }; paintFb(); }
+  function paintFb() {
+    const b = $('fbDirect'); if (!b) return;
+    if (!API) { b.innerHTML = ''; return; }
+    if (!fbInfo) { b.innerHTML = '<span class="note">בודק את החיבור לדף הפייסבוק…</span>'; return; }
+    if (!fbInfo.connected) { b.innerHTML = '<div class="warn">דף הפייסבוק לא מחובר' + (fbInfo.err ? ' (' + e(fbInfo.err) + ')' : '') + '. החיבור הוא אותו חיבור של פרסום המשרות: במערכת הניהול ← ערוצי פרסום ← התחברות עם פייסבוק. עד אז אפשר להוריד ולפרסם ידנית.</div>'; return; }
+    if (!fbInfo.consent) { b.innerHTML = '<div class="warn">צריך לאשר קודם את הרשאת הפרסום במערכת הניהול (ערוצי פרסום).</div>'; return; }
+    b.innerHTML = '<div class="row"><button class="btn primary" id="fbPub" style="font-size:16px;padding:10px 18px"' + (fbBusy ? ' disabled' : '') + '>📘 פרסום עכשיו בדף "' + e(fbInfo.page) + '"</button>' +
+      '<span class="note">דרך החיבור המאושר של מערכת הגיוס · ' + (S.items.length + 1) + ' תמונות + הטקסט שבתיבה</span></div><div id="fbPubRes" class="note" style="margin-top:6px"></div>';
+    $('fbPub').addEventListener('click', publishFb);
+  }
+  async function publishFb() {
+    if (fbBusy) return;
+    const n = S.items.length + 1, max = fbInfo.max || 40;
+    if (!S.items.length) return say('אין מוצרים בפוסט', 'err');
+    if (n > max) return say('עד ' + max + ' תמונות בפוסט אחד — הסירו ' + (n - max) + ' מוצרים', 'err');
+    if (S.items.some((i) => !money(i.price))) return say('יש מוצר בלי מחיר — השלימו או הסירו אותו', 'err');
+    const text = $('fbCap').value.trim(); if (!text) return say('הטקסט ריק', 'err');
+    const fut = S.items.filter((i) => i.future && !i.over);
+    if (fut.length && !confirm('שימו לב: ' + fut.length + ' מוצרים בפוסט הם מבצע עתידי שעוד לא פעיל בקופה (מתחיל ' + dm(fut[0].from) + ').\nלקוח שיגיע לפני כן לא יקבל את המחיר. להמשיך?')) return;
+    if (!confirm('לפרסם עכשיו בדף הפייסבוק "' + fbInfo.page + '"?\n\n' + n + ' תמונות והטקסט שבתיבה.\nהפוסט יופיע מיד לכל העוקבים.')) return;
+    fbBusy = true; $('fbPub').disabled = true; $('fbBarW').style.display = ''; const res = $('fbPubRes'), bar = $('fbBar');
+    try {
+      res.textContent = 'מכין את התמונות…'; await renderAll();
+      const cvs = [$('fbCv'), ...S.items.map((i) => i._cv)], ids = [];
+      for (let i = 0; i < cvs.length; i++) {
+        res.textContent = 'מעלה תמונה ' + (i + 1) + ' מתוך ' + cvs.length + '…'; bar.style.width = Math.round(i * 90 / cvs.length) + '%';
+        const r = await API({ action: 'clubFbPhoto', data: cvs[i].toDataURL('image/jpeg', 0.9).split(',')[1] });
+        if (!r || !r.ok) throw new Error('תמונה ' + (i + 1) + ': ' + ((r && r.error) || 'שגיאה'));
+        ids.push(r.id);
+      }
+      res.textContent = 'מפרסם את הפוסט…';
+      const r = await API({ action: 'clubFbPublish', ids, text, confirm: true });
+      if (!r || !r.ok) throw new Error((r && r.error) || 'שגיאה');
+      bar.style.width = '100%';
+      res.innerHTML = '<b class="ok">✓ פורסם בדף ' + e(r.page) + '</b> — <a href="' + e(r.url) + '" target="_blank" rel="noopener">לצפייה בפוסט</a>';
+      say('הפוסט פורסם ✓');
+    } catch (x) { res.innerHTML = '<span class="bad">הפרסום נכשל: ' + e(x.message) + '</span>'; }
+    fbBusy = false; if ($('fbPub')) $('fbPub').disabled = false;
+  }
+  function itemHtml(it, i) {
+    const tag = it.missing ? '<span class="fb-tag x">לא נמצא: ' + e(it.q) + '</span>' : it.over ? '<span class="fb-tag p">מחיר מהרשימה</span>' : it.future ? '<span class="fb-tag p">🕒 מבצע עתידי · מתחיל ' + e(dm(it.from)) + '</span>' : it.promo ? '<span class="fb-tag p">מבצע</span>' : '<span class="fb-tag r">מחיר רגיל</span>';
+    return '<div class="fb-it" data-i="' + i + '"><canvas></canvas><div style="display:flex;justify-content:space-between;gap:4px;margin-top:6px;align-items:center"><b>' + String(i + 1).padStart(2, '0') + '</b>' + tag + '</div>' +
+      (it.bc ? '<div class="bc">' + e(it.bc) + '</div>' : '') +
+      (it.alts && it.alts.length > 1 ? '<select data-alt style="width:100%;margin-top:4px">' + it.alts.map((c, k) => { const p = D.prods.get(nb(c.bc)); return '<option value="' + k + '"' + (nb(c.bc) === nb(it.bc) ? ' selected' : '') + '>' + e((p ? p.Name : c.promo ? c.promo.PrintName || c.promo.Name : c.bc) + (D.keys.has(nb(c.bc)) ? ' ⭐' : '')) + '</option>'; }).join('') + '</select>' : '') +
+      '<div class="g2"><input data-f="n1" value="' + e(it.n1) + '" placeholder="שם"><input data-f="n2" value="' + e(it.n2) + '" placeholder="שורה שנייה (גודל)"></div>' +
+      '<div class="g3"><input data-f="qty" inputmode="decimal" value="' + e(it.qty) + '" placeholder="כמות"><input data-f="unit" list="fbUnits" value="' + e(it.unit) + '" placeholder="יחידה"><input data-f="price" inputmode="decimal" value="' + e(it.price) + '" placeholder="מחיר ₪"></div>' +
+      '<input data-f="note" value="' + e(it.note) + '" placeholder="הערה קטנה (מוגבל ל-…)" style="width:100%;margin-top:4px">' +
+      '<div class="acts"><label class="btn" style="cursor:pointer">🖼 תמונה אחרת<input type="file" accept="image/*" data-img hidden></label>' +
+      '<a class="btn" target="_blank" rel="noopener" style="text-decoration:none" href="https://www.google.com/search?tbm=isch&q=' + encodeURIComponent([it.n1, it.n2].join(' ').trim()) + '">🔎 חיפוש</a>' +
+      '<button class="btn" data-mv="-1" title="למעלה">▲</button><button class="btn" data-mv="1" title="למטה">▼</button><button class="btn" data-del title="הסרה">🗑</button></div>' +
+      (i ? '' : '<datalist id="fbUnits">' + UNITS.map((u) => '<option value="' + e(u) + '">').join('') + '</datalist>') + '</div>';
+  }
+  function bindItem(it, i) {
+    const box = root.querySelector('.fb-it[data-i="' + i + '"]'); if (!box) return;
+    it._cv = box.querySelector('canvas');
+    box.querySelectorAll('[data-f]').forEach((el) => el.addEventListener('input', () => { it[el.dataset.f] = el.value; it.missing = false; reRenderSoon(it); }));
+    const alt = box.querySelector('[data-alt]');
+    if (alt) alt.addEventListener('change', () => { const n = build(it.alts[Number(alt.value)], it.over); n.q = it.q; n.over = it.over; n.alts = it.alts; S.items[i] = n; drawOut(); });
+    box.querySelector('[data-img]').addEventListener('change', (ev) => { const f = ev.target.files[0]; if (!f) return; it.src = URL.createObjectURL(f); renderOne(it); reRenderSoon('cover'); });
+    box.querySelectorAll('[data-mv]').forEach((b) => b.addEventListener('click', () => { const j = i + Number(b.dataset.mv); if (j < 0 || j >= S.items.length) return; [S.items[i], S.items[j]] = [S.items[j], S.items[i]]; drawOut(); }));
+    box.querySelector('[data-del]').addEventListener('click', () => { S.items.splice(i, 1); drawOut(); });
+  }
+  let renderSeq = 0;
+  async function renderAll() {
+    const seq = ++renderSeq; await fontsReady();
+    if (seq !== renderSeq) return;
+    if ($('fbCv')) await renderCover($('fbCv'));
+    for (const it of S.items) { if (seq !== renderSeq) return; if (it._cv) await renderCard(it, it._cv); }
+  }
+  async function renderOne(it) { await fontsReady(); if (it._cv) await renderCard(it, it._cv); if (!capDirty && $('fbCap')) $('fbCap').value = caption(); }
+  let tmr = null, pend = new Set();
+  function reRenderSoon(what) {
+    pend.add(what); clearTimeout(tmr);
+    tmr = setTimeout(async () => {
+      const p = [...pend]; pend.clear();
+      if (!capDirty && $('fbCap')) $('fbCap').value = caption();
+      if (p.includes('all')) return renderAll();
+      if (p.includes('cover') && $('fbCv')) renderCover($('fbCv'));
+      for (const x of p) if (typeof x === 'object') await renderOne(x);
+    }, 250);
+  }
+
+  /* ---------- the files ---------- */
+  const safe = (s) => String(s || '').replace(/[\\/:*?"<>|']/g, '').replace(/\s+/g, '_').slice(0, 40);
+  const blobOf = (cv) => new Promise((res) => cv.toBlob(res, 'image/jpeg', 0.92));
+  async function files() {
+    await renderAll();
+    const out = [];
+    try {
+      out.push({ name: '00_פתיחה.jpg', blob: await blobOf($('fbCv')) });
+      for (let i = 0; i < S.items.length; i++) { const it = S.items[i]; out.push({ name: String(i + 1).padStart(2, '0') + '_' + safe(it.n1 || it.bc) + '.jpg', blob: await blobOf(it._cv) }); }
+    } catch (x) { say('לא הצלחתי ליצור את התמונות: ' + x.message, 'err'); return null; }
+    if (out.some((f) => !f.blob)) { say('לא הצלחתי ליצור חלק מהתמונות', 'err'); return null; }
+    return out;
+  }
+  async function copyCap() {
+    const t = $('fbCap').value;
+    try { await navigator.clipboard.writeText(t); say('הטקסט הועתק ✓'); return true; } catch (_) { $('fbCap').select(); try { document.execCommand('copy'); say('הטקסט הועתק ✓'); return true; } catch (__) { say('לא הצלחתי להעתיק — סמנו והעתיקו ידנית', 'err'); return false; } }
+  }
+  async function zip() {
+    $('fbProg').textContent = 'מכין…';
+    try { await loadScript(JSZIP); } catch (_) { $('fbProg').textContent = ''; return say('לא הצלחתי לטעון את כלי ה-ZIP — בדקו חיבור', 'err'); }
+    const F = await files(); if (!F) { $('fbProg').textContent = ''; return; }
+    const z = new window.JSZip();
+    F.forEach((f) => z.file(f.name, f.blob));
+    z.file('טקסט_הפוסט.txt', $('fbCap').value);
+    const b = await z.generateAsync({ type: 'blob' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'פוסט_' + safe((THEMES[S.theme] || {}).name) + '_' + (S.from || isoToday()) + '.zip';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    $('fbProg').textContent = '✓ ירד קובץ עם ' + F.length + ' תמונות והטקסט';
+  }
+  async function share() {
+    const F = await files(); if (!F) return;
+    await copyCap();
+    const fl = F.map((f) => new File([f.blob], f.name, { type: 'image/jpeg' }));
+    if (!navigator.canShare({ files: fl })) return say('הטלפון לא מאפשר לשתף את כל התמונות — השתמשו בהורדה', 'err');
+    try { await navigator.share({ files: fl, title: 'סופר סטאר' }); } catch (x) { if (x && x.name !== 'AbortError') say('השיתוף נכשל: ' + x.message, 'err'); }
+  }
+
+  /* ---------- 🤖 the automatic run (fb-auto.html, a hidden Edge on the store PC — api/club-fb.ts fbAuto*) ----------
+     call(body) → the server's answer (the store PC's key added by the page). The same drawing and text as the screen. */
+  async function auto(call, say2) {
+    const log = say2 || (() => {});
+    const r = await call({ action: 'fbAutoJobs' });
+    if (!r || !r.ok) { log('jobs: ' + ((r && r.error) || 'no answer')); return; }
+    if (!r.jobs || !r.jobs.length) { log('nothing due'); return; }
+    await fontsReady(); await data();
+    for (const job of r.jobs) {
+      try {
+        const lng = job.kind === 'long';   // long deals: each card says until when; the opening says "new deals"
+        Object.assign(S, { theme: THEMES[job.theme] ? job.theme : 'weekly', tag: job.tag || '', open: lng ? 'מבצעים חדשים בסופר סטאר!' : '', cover: lng ? 'מבצעים חדשים' : '', list: false, from: job.from, to: job.to });
+        S.items = job.rows.map((he) => {
+          const o = Object.assign({}, he); let a = []; try { a = JSON.parse(o.AllBarcodes || '[]'); } catch (_) { a = []; }
+          o._bcs = (a.length ? a : [o.Barcode]).map(String).filter(Boolean); o._keys = new Set(o._bcs.map(nb));
+          const it = build({ bc: o._bcs[0] || o.Barcode, promo: o });
+          if (job.kind === 'long' && o.Valid) it.note = [it.note, 'בתוקף עד ' + String(o.Valid).slice(0, 5)].filter(Boolean).join(' · ');
+          return it;
+        }).filter((it) => money(it.price));
+        if (!S.items.length) throw new Error('no priced items');
+        const cvs = [document.createElement('canvas')];
+        await renderCover(cvs[0]);
+        for (const it of S.items) { const c = document.createElement('canvas'); await renderCard(it, c); cvs.push(c); }
+        const ids = [];
+        for (let i = 0; i < cvs.length; i++) {
+          const x = await call({ action: 'fbAutoPhoto', data: cvs[i].toDataURL('image/jpeg', 0.9).split(',')[1] });
+          if (!x || !x.ok) throw new Error('image ' + (i + 1) + ': ' + ((x && x.error) || 'error'));
+          ids.push(x.id);
+        }
+        const p = await call({ action: 'fbAutoPost', job: job.id, ids, text: caption(), keys: job.keys, at: job.at });
+        if (!p || !p.ok) throw new Error((p && p.error) || 'post failed');
+        log('✓ ' + job.id + ' — ' + S.items.length + ' items' + (p.scheduled ? ' (scheduled)' : ''));
+      } catch (x) {
+        log('✗ ' + job.id + ': ' + x.message);
+        await call({ action: 'fbAutoFail', job: job.id, error: String(x.message || x) }).catch(() => null);
+      }
+    }
+  }
+
+  window.FbPost = { mount, auto };
+})();
