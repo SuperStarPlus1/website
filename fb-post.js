@@ -446,7 +446,43 @@
     if (!cutP.has(k)) cutP.set(k, loadImg(src).then((img) => cutout(img, doCut)).catch(() => null));
     return cutP.get(k);
   }
-  const cutOf = (it) => (it && it.cut != null ? it.cut : !!S.cut);
+  const cutOf = (it) => (it && it.cut != null ? it.cut : S.cutOn !== false);   // 05/12/2026: transparent by default again (the edge-aware removal)
+  /** the edge band — see cutout (05/12/2026): rings next to the removed (seen) pixels, alpha by the distance from the
+   *  background's colour, the background un-mixed out of the colour; inward only through fringe pixels */
+  function defringe(d, w, h, seen, bgc) {
+    const N = w * h;
+    const SPAN = [0, 100, 90, 80, 70, 60, 52, 45, 40];   // how far from the background's colour counts as fully product, per ring (8 rings: some photos come with a wide white rim)
+    const bgDist = (i) => Math.max(Math.abs(d[i * 4] - bgc[0]), Math.abs(d[i * 4 + 1] - bgc[1]), Math.abs(d[i * 4 + 2] - bgc[2]));
+    const ring = new Uint8Array(N); let cur = [];
+    for (let i = 0; i < N; i++) { if (seen[i]) continue; const x = i % w; if ((x > 0 && seen[i - 1]) || (x < w - 1 && seen[i + 1]) || (i >= w && seen[i - w]) || (i + w < N && seen[i + w])) { ring[i] = 1; cur.push(i); } }
+    for (let r = 2; r < SPAN.length; r++) {   // inward only through fringe pixels — the product's own outline stops it (a white body behind it stays whole)
+      const nx = [];
+      for (const i of cur) {
+        if (bgDist(i) >= SPAN[r - 1]) continue;
+        const x = i % w; for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < N && !seen[j] && !ring[j]) { ring[j] = r; nx.push(j); }
+      }
+      cur = nx;
+    }
+    // the product's own colour right there: the strongest (farthest from the background) solid pixel within 3 px, deeper
+    // in — an edge pixel's opacity = its distance from the background ÷ that colour's (a green leaf's rim gets its green back,
+    // a white product's rim — whose own colour is close to white — stays opaque)
+    const src = d.slice(), dOf = (i) => Math.max(Math.abs(src[i * 4] - bgc[0]), Math.abs(src[i * 4 + 1] - bgc[1]), Math.abs(src[i * 4 + 2] - bgc[2]));
+    for (let i = 0; i < N; i++) {
+      const r = ring[i]; if (!r) continue;
+      const o = i * 4, x = i % w, y = (i - x) / w, dist = dOf(i);
+      let fg = 0;
+      for (let yy = Math.max(0, y - 3); yy <= Math.min(h - 1, y + 3); yy++) for (let xx = Math.max(0, x - 3); xx <= Math.min(w - 1, x + 3); xx++) {
+        const j = yy * w + xx; if (seen[j] || src[j * 4 + 3] < 200 || (ring[j] && ring[j] <= r)) continue;
+        const dj = dOf(j); if (dj > fg) fg = dj;
+      }
+      if (!fg) fg = SPAN[r];
+      const a = Math.min(1, dist / Math.max(24, fg));
+      if (a >= 0.97) continue;
+      if (a < 0.08) { d[o + 3] = 0; continue; }
+      for (let c = 0; c < 3; c++) d[o + c] = Math.max(0, Math.min(255, Math.round((src[o + c] - (1 - a) * bgc[c]) / a)));
+      d[o + 3] = Math.round(src[o + 3] * a);
+    }
+  }
   /** → { cv, box, cut } — the image on a canvas, the box of what is not background, cut = the background removed */
   function cutout(img, doCut) {
     const k = Math.min(1, 900 / Math.max(img.naturalWidth, img.naturalHeight));
@@ -460,7 +496,10 @@
     const edge = []; for (let x = 0; x < w; x++) edge.push(x, (h - 1) * w + x); for (let y = 1; y < h - 1; y++) edge.push(y * w, y * w + w - 1);
     const nClear = edge.filter(clear).length, nWhite = edge.filter(white).length;
     const bbox = () => { let x0 = w, y0 = h, x1 = -1, y1 = -1; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 40) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } return x1 < 0 ? [0, 0, w, h] : [x0, y0, x1 - x0 + 1, y1 - y0 + 1]; };
-    if (nClear > edge.length * 0.5) return { cv, box: bbox(), cut: true };   // already without a background
+    if (nClear > edge.length * 0.5) {   // already without a background — some were cut elsewhere with a white rim left: cleaned the same way
+      if (doCut) { const seen = new Uint8Array(N); for (let i = 0; i < N; i++) if (d[i * 4 + 3] < 24) seen[i] = 1; defringe(d, w, h, seen, [255, 255, 255]); g.putImageData(id, 0, 0); }
+      return { cv, box: bbox(), cut: true };
+    }
     if (!doCut) {   // whole: only the empty white margins are trimmed (the product itself is never touched)
       let x0 = w, y0 = h, x1 = -1, y1 = -1;
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!white(y * w + x)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
@@ -469,22 +508,30 @@
       return { cv, box: [x0, y0, x1 - x0 + 1, y1 - y0 + 1], cut: false };
     }
     if (nWhite < edge.length * 0.55) return { cv, box: [0, 0, w, h], cut: false };
+    // 05/12/2026 (the owner: "transparent — and beat the problem of a white product"): the background is removed only up to
+    // the product's outline. (1) the background's own colour = the median of the light border pixels, and only what is very
+    // close to it (≤ 16) may go; (2) the fill never crosses an edge — a pixel where the brightness changes (Sobel > 14) stops
+    // it, so a white box / bottle / bag keeps its body behind its thin outline or shading; (3) enclosed parts always stay.
+    const bgc = [0, 1, 2].map((c) => { const v = edge.filter(white).map((i) => d[i * 4 + c]).sort((a, b) => a - b); return v[v.length >> 1] || 255; });
+    const near = (i) => d[i * 4 + 3] < 24 || Math.max(Math.abs(d[i * 4] - bgc[0]), Math.abs(d[i * 4 + 1] - bgc[1]), Math.abs(d[i * 4 + 2] - bgc[2])) <= 16;
+    const L = new Float32Array(N); for (let i = 0; i < N; i++) L[i] = d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114;
+    // a step to the next pixel: both close to the background's colour and almost the same brightness (≤ 6). Inside a white
+    // background the steps are tiny (also in the narrow gaps between leaves); the product's outline or shading is a bigger step.
+    const open = (i, j) => near(j) && Math.abs(L[j] - L[i]) <= 6;
     const seen = new Uint8Array(N), st = new Int32Array(N); let sp = 0, n = 0;
-    for (const i of edge) if (!seen[i] && white(i)) { seen[i] = 1; st[sp++] = i; }
+    for (const i of edge) if (!seen[i] && near(i)) { seen[i] = 1; st[sp++] = i; }
     while (sp) {
       const i = st[--sp]; n++; const x = i % w;
       const nb4 = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w];
-      for (const j of nb4) if (j >= 0 && j < N && !seen[j] && white(j)) { seen[j] = 1; st[sp++] = j; }
+      for (const j of nb4) if (j >= 0 && j < N && !seen[j] && open(i, j)) { seen[j] = 1; st[sp++] = j; }
     }
-    if (n < N * 0.04 || n > N * 0.96) return { cv, box: [0, 0, w, h], cut: false };
+    if (n < N * 0.04 || n > N * 0.97) return { cv, box: [0, 0, w, h], cut: false };
     for (let i = 0; i < N; i++) if (seen[i]) d[i * 4 + 3] = 0;
-    // soften the edge: a light pixel that touches the removed background — half transparent
-    for (let i = 0; i < N; i++) {
-      if (seen[i]) continue; const x = i % w;
-      if ((x > 0 && seen[i - 1]) || (x < w - 1 && seen[i + 1]) || (i >= w && seen[i - w]) || (i + w < N && seen[i + w])) {
-        const m = Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]); if (m > 200) d[i * 4 + 3] = 110; else if (m > 170) d[i * 4 + 3] = 190;
-      }
-    }
+    // 05/12/2026 (the owner: "milk drinks, parsley, mint — a white halo around the product"): the edge band. The pixels along
+    // the outline are part product, part white background (anti-aliasing), and the fill stops before them. For the 4 rings
+    // next to the removed background: the closer to the background's colour, the more transparent (alpha by distance), and
+    // the white taken out of the colour (un-mixing: c = (c − (1 − a)·bg) / a) — no light rim on the coloured background.
+    defringe(d, w, h, seen, bgc);
     g.putImageData(id, 0, 0);
     return { cv, box: bbox(), cut: true };
   }
@@ -492,13 +539,9 @@
   const logo = () => (logoP = logoP || loadImg('logo.png').catch(() => null));
 
   /* ---------- one image ---------- */
+  // 05/12/2026 (the owner: "the whole background in one colour"): a flat fill — no gradient, glow, shade or sprinkles
   function background(g, T) {
-    const gr = g.createRadialGradient(W / 2, W * 0.48, 40, W / 2, W * 0.5, W * 0.8);
-    gr.addColorStop(0, T.bg[0]); gr.addColorStop(0.55, T.bg[1]); gr.addColorStop(1, T.bg[2]);
-    g.fillStyle = gr; g.fillRect(0, 0, W, W);
-    const sh = g.createLinearGradient(0, 800, 0, W); sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,.22)');
-    g.fillStyle = sh; g.fillRect(0, 800, W, W - 800);
-    T.decor(g);
+    g.fillStyle = T.bg[1]; g.fillRect(0, 0, W, W);
   }
   async function drawLogo(g, x, y, w) {
     const L = await logo(); if (!L) return;
@@ -516,11 +559,6 @@
     const s = Math.min((w - pad * 2) / bw, (h - pad * 2) / bh, ph.cut ? 3 : 2.4);
     const dw = bw * s, dh = bh * s, dx = x + (w - dw) / 2, dy = y + (h - dh) / 2;
     g.save();
-    if (!small) {
-      const glow = g.createRadialGradient(W / 2, y + h / 2, 30, W / 2, y + h / 2, Math.max(dw, dh) * 0.75);
-      glow.addColorStop(0, 'rgba(255,255,255,.22)'); glow.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = glow; g.fillRect(0, y - 60, W, h + 120);
-    }
     const k = small ? 0.5 : 1;
     if (!ph.cut) { g.shadowColor = 'rgba(0,0,0,.3)'; g.shadowBlur = 30 * k; g.shadowOffsetY = 12 * k; rr(g, dx - pad, dy - pad, dw + pad * 2, dh + pad * 2, 34 * k); g.fillStyle = '#fff'; g.fill(); g.shadowColor = 'transparent'; }
     else { g.shadowColor = 'rgba(0,0,0,.38)'; g.shadowBlur = 34 * k; g.shadowOffsetY = 16 * k; }
@@ -534,19 +572,29 @@
     const all = (await Promise.all(it.srcs.map((s) => photo(s, c)))).filter(Boolean).slice(0, 6);
     return all.length ? all : [null];
   }
+
+  // 05/12/2026 (the owner: "not a flyer — like 6 products close to one another, e.g. 6 different cans shown together, packed
+  // like 6 cans"): a group shot — every product the same height, standing on one line, touching (a little overlap); many →
+  // two rows: the back one higher and a bit smaller, the front one before it, half a product to the side
   function drawPhotos(g, list, x, y, w, h) {
-    const n = list.length;
-    if (n <= 1) return drawPhoto(g, list[0], x, y, w, h);
-    const cols = n === 4 ? 2 : Math.min(3, n), rows = Math.ceil(n / cols), gap = 14;
-    const cw = (w - gap * (cols - 1)) / cols, ch = (h - gap * (rows - 1)) / rows;
-    const glow = g.createRadialGradient(W / 2, y + h / 2, 30, W / 2, y + h / 2, w * 0.6);
-    glow.addColorStop(0, 'rgba(255,255,255,.2)'); glow.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = glow; g.fillRect(0, y - 40, W, h + 80);
-    list.forEach((ph, i) => {
-      const r = Math.floor(i / cols), inRow = r === rows - 1 ? n - r * cols : cols, c = i % cols;
-      const x0 = x + (w - (inRow * cw + (inRow - 1) * gap)) / 2;   // a shorter last row stays in the middle
-      drawPhoto(g, ph, x0 + c * (cw + gap), y + r * (ch + gap), cw, ch, true);
-    });
+    const P = list.filter(Boolean).slice(0, 6), n = P.length;
+    if (n <= 1) return drawPhoto(g, list[0] || null, x, y, w, h);
+    const asp = (ph) => Math.max(0.25, Math.min(3, ph.box[2] / ph.box[3])), OV = 0.1;
+    const rowW = (arr, H) => arr.reduce((t, ph) => t + asp(ph) * H, 0) - (arr.length - 1) * OV * H * (arr.reduce((t, ph) => t + asp(ph), 0) / arr.length);
+    const fitH = (arr, maxH) => Math.min(maxH, maxH * w / Math.max(1, rowW(arr, maxH)));
+    const one = fitH(P, h * 0.96);
+    const back = P.slice(0, Math.ceil(n / 2)), front = P.slice(Math.ceil(n / 2)), K = 0.86, UP = 0.5;
+    const two = n >= 3 ? Math.min(fitH(front, h / (UP + K)), fitH(back, h / (UP + K) * K) / K) : 0;
+    const drawRow = (arr, H, base, shift) => {
+      const tot = rowW(arr, H), mean = arr.reduce((t, ph) => t + asp(ph), 0) / arr.length;
+      let cx = x + (w - tot) / 2 + shift;
+      arr.forEach((ph) => { const pw = asp(ph) * H; drawPhoto(g, ph, cx, base - H, pw, H, true); cx += pw - OV * H * mean; });
+    };
+    if (two * 1.15 > one) {   // two rows give the products more size
+      const Hb = two * K, mean = P.reduce((t, ph) => t + asp(ph), 0) / n, half = two * mean / 4;
+      drawRow(back, Hb, y + h - two * UP, -half);
+      drawRow(front, two, y + h, half);
+    } else drawRow(P, one, y + h - (h - one) / 2, 0);
   }
   /** the name at the bottom right — as wide as the room the price leaves (priceEnd: where the price ends, from the left) */
   function drawName(g, it, priceEnd) {
@@ -652,8 +700,6 @@
   }
   function concept(g, th) {
     const L = 270, R = 810, Y = 740;   // the cart in the middle; the season's signs on its two sides
-    const glow = g.createRadialGradient(W / 2, Y, 20, W / 2, Y, 380); glow.addColorStop(0, 'rgba(255,255,255,.2)'); glow.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = glow; g.fillRect(0, 600, W, 270);
     cart(g, W / 2 - 20, 640, 300);
     const both = (f) => { f(L, -1); f(R, 1); };
     switch (th) {
@@ -695,7 +741,7 @@
   /* ---------- the state and the page ---------- */
   // 05/12/2026: coverOn — the opening image or not ("not every deal needs a headline"); title / capDates — typed by hand
   const S = Object.assign({ theme: 'weekly', from: isoToday(), to: isoToday(3), tag: null, open: '', cover: '', list: false, lines: '', items: [], coverOn: true, title: '', capDates: '' }, (() => { try { const x = JSON.parse(ls.get('fbPostDraft') || '{}'); delete x.items; return x; } catch (_) { return {}; } })());
-  const save = () => ls.set('fbPostDraft', JSON.stringify({ theme: S.theme, from: S.from, to: S.to, tag: S.tag, open: S.open, cover: S.cover, list: S.list, lines: S.lines, coverOn: S.coverOn, title: S.title, capDates: S.capDates, cut: !!S.cut }));
+  const save = () => ls.set('fbPostDraft', JSON.stringify({ theme: S.theme, from: S.from, to: S.to, tag: S.tag, open: S.open, cover: S.cover, list: S.list, lines: S.lines, coverOn: S.coverOn, title: S.title, capDates: S.capDates, cutOn: S.cutOn !== false }));
   if (!THEMES[S.theme]) S.theme = 'weekly';
   if (S.tag == null) S.tag = THEMES[S.theme] ? THEMES[S.theme].tag : '';
   let root = null, capDirty = false;
@@ -866,7 +912,7 @@
     o.innerHTML =
       '<div class="box"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h4 style="margin:0">3. התמונות (' + nImg() + ')</h4><button class="btn" id="fbClear" style="padding:4px 10px;font-size:12.5px">🗑 פוסט חדש</button></div><div class="note">לחיצה על שדה מתקנת את הכרטיס מיד. אם אין תמונה או שהיא לא טובה, מעלים תמונה אחרת. מבצע על כמה ברקודים מציג עד 6 תמונות שלהם.</div>' +
       '<label style="display:flex;gap:6px;align-items:center;font-weight:800;margin-top:6px"><input type="checkbox" id="fbCovOn"' + (S.coverOn !== false ? ' checked' : '') + '> עם תמונת פתיחה (כותרת ותאריכים) — בלי סימון, הפוסט הוא רק המוצרים</label>' +
-      '<label style="display:flex;gap:6px;align-items:center;font-weight:700;margin-top:4px"><input type="checkbox" id="fbCutAll"' + (S.cut ? ' checked' : '') + '> ✂ הסרת הרקע הלבן בכל התמונות (בלי סימון — התמונה שלמה על כרטיס לבן; אפשר גם לכל מוצר בנפרד, ולבדוק בתמונה שהמוצר נשאר שלם)</label>' +
+      '<label style="display:flex;gap:6px;align-items:center;font-weight:700;margin-top:4px"><input type="checkbox" id="fbCutAll"' + (S.cutOn !== false ? ' checked' : '') + '> ✂ רקע שקוף בכל התמונות (בלי סימון — התמונה שלמה על כרטיס לבן). אפשר גם לכל מוצר בנפרד — בודקים בתמונה שהמוצר שלם</label>' +
       '<div class="fb-grid" style="margin-top:8px"><div class="fb-it fb-cov"' + (S.coverOn !== false ? '' : ' style="opacity:.35"') + '><canvas id="fbCv"></canvas><div style="font-weight:800;margin-top:6px">' + (S.coverOn !== false ? '⭐ תמונת פתיחה' : '⭐ תמונת פתיחה — לא בפוסט') + '</div>' +
       '<div class="acts"><label class="btn" style="cursor:pointer">🖼 תמונת קונספט משלי<input type="file" accept="image/*" id="fbCovImg" hidden></label>' + (S.coverImg ? '<button class="btn" id="fbCovImgX">↺ הציור של התבנית</button>' : '') + '</div></div>' +
       S.items.map((it, i) => itemHtml(it, i)).join('') + '</div></div>' +
@@ -882,7 +928,7 @@
       (API ? '<div class="box" id="fbSms"></div>' : '');
     S.items.forEach((it, i) => bindItem(it, i));
     $('fbCovOn').addEventListener('change', () => { S.coverOn = $('fbCovOn').checked; save(); drawOut(); });
-    $('fbCutAll').addEventListener('change', () => { S.cut = $('fbCutAll').checked; S.items.forEach((it) => { delete it.cut; }); save(); drawOut(); });
+    $('fbCutAll').addEventListener('change', () => { S.cutOn = $('fbCutAll').checked; S.items.forEach((it) => { delete it.cut; }); save(); drawOut(); });
     $('fbCovImg').addEventListener('change', (ev) => { const f = ev.target.files[0]; if (!f) return; S.coverImg = URL.createObjectURL(f); drawOut(); });
     if ($('fbCovImgX')) $('fbCovImgX').addEventListener('click', () => { S.coverImg = ''; drawOut(); });
     $('fbList').addEventListener('change', () => { S.list = $('fbList').checked; save(); if (!capDirty) $('fbCap').value = caption(); });
