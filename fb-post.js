@@ -661,15 +661,84 @@
   }
   async function renderCover(cv) {
     cv.width = cv.height = W; const g = cv.getContext('2d'); const T = THEMES[S.theme] || THEMES.weekly;
+    // 06/12/2026 (the owner: "take my existing concept — a post I published on the page — only let the dates be updated"):
+    // the owner's own opening image is the whole opening, as designed; only its dates' corner is wiped and written again
+    const mine = S.coverImg ? await loadImg(S.coverImg).catch(() => null) : null;
+    if (mine) { coverFit(g, mine); if (S.covPos !== 'none') ownDates(g); return; }
     background(g, T);
     g.save(); const sc = 1.5; g.translate((W - 560 * sc) / 2 - 20 * sc, 30); g.scale(sc, sc); T.badge(g, S); g.restore();
     const dates = S.cover || coverDates();
     pill(g, dates, W / 2, 560, { bg: '#fff', fg: '#0b2a6b', px: 48, align: 'center' });
-    // 05/12/2026 (the owner: "the opening image is not product photos but a concept image"): an uploaded one, else drawn by the theme
-    const own = S.coverImg ? await photo(S.coverImg, false) : null;
-    if (own) drawPhoto(g, own, 150, 615, 780, 245);
-    else concept(g, S.theme);
+    concept(g, S.theme);   // 05/12/2026: no product photos on the opening — the theme's drawing
     await drawLogo(g, W / 2 - 150, 868, 300);
+  }
+  /* ---------- the owner's own opening image (06/12/2026) ---------- */
+  // the image fills the square (cut to the middle when it is not square)
+  function coverFit(g, img) {
+    const s = Math.max(W / img.naturalWidth, W / img.naturalHeight), w = img.naturalWidth * s, h = img.naturalHeight * s;
+    g.drawImage(img, (W - w) / 2, (W - h) / 2, w, h);
+  }
+  // where the dates sit (06/12/2026). mid — the owner's concept, the "סופר שוק!" post (29/11/2026): one white line centred
+  // under the title, "שני 30/11 - רביעי 02/12", a soft shadow. bl / br — as in the Christmas post (02/12): two white lines
+  // in a bottom corner, "חמישי - ראשון" and below it "06/12 - 03/12"
+  const OWN_POS = {
+    mid: { box: [232, 476, 616, 76], from: 'both' },
+    bl: { box: [44, 922, 284, 128], from: 'right' },
+    br: { box: [W - 44 - 284, 922, 284, 128], from: 'left' },
+  };
+  function ownDates(g) {
+    const key = OWN_POS[S.covPos] ? S.covPos : 'mid', P = OWN_POS[key], [bx, by, bw, bh] = P.box;
+    const typed = String(S.cover || '').trim();
+    if (!typed && !(S.from && S.to)) return;
+    wipe(g, bx, by, bw, bh, P.from);
+    g.save(); g.fillStyle = '#fff'; g.textBaseline = 'alphabetic';
+    if (key === 'mid') {
+      const t = typed || dayOf(S.from) + ' ' + dm(S.from) + ' - ' + dayOf(S.to) + ' ' + dm(S.to);
+      let px = 52; font(g, 700, px); rtl(g);
+      while (px > 30 && g.measureText(t).width > bw - 24) { px -= 2; font(g, 700, px); }   // a long line gets smaller, never wider than the space
+      g.shadowColor = 'rgba(0,20,80,.45)'; g.shadowBlur = 8; g.shadowOffsetX = 2; g.shadowOffsetY = 3;
+      g.textAlign = 'center'; g.fillText(t, W / 2, 531);
+    } else {
+      const left = key === 'bl', tx = left ? bx + 28 : bx + bw - 28;
+      g.shadowColor = 'rgba(0,0,0,.18)'; g.shadowBlur = 4; font(g, 700, 35); g.textAlign = left ? 'left' : 'right';
+      if (typed) { rtl(g); g.fillText(typed, tx, 1014); }   // a line typed by hand ("עד גמר המלאי") instead of the two lines
+      else {
+        rtl(g); g.fillText(dayOf(S.from) + ' - ' + dayOf(S.to), tx, 971);
+        ltr(g); g.fillText(dm(S.to) + ' - ' + dm(S.from), tx, 1014);
+      }
+    }
+    g.restore();
+  }
+  // the old dates wiped: every row of the box takes the colour of the image just beside it — from both sides, blended
+  // across (the light rays of the background), or from one side (a corner: the edge of the image is fireworks) — and the
+  // box's edges blended into the image so no frame shows
+  function wipe(g, bx, by, bw, bh, from) {
+    const F = 14, SW = 12;
+    const strip = (x) => g.getImageData(Math.max(0, Math.min(W - SW, x)), by, SW, bh).data;
+    const L = from !== 'right' ? strip(bx - SW - 2) : null, R = from !== 'left' ? strip(bx + bw + 2) : null;
+    const med = (d, y, k) => { const v = []; for (let i = 0; i < SW; i++) v.push(d[(y * SW + i) * 4 + k]); v.sort((a, b) => a - b); return v[SW >> 1]; };
+    const im = g.getImageData(bx, by, bw, bh), d = im.data;
+    for (let y = 0; y < bh; y++) {
+      const cl = L && [0, 1, 2].map((k) => med(L, y, k)), cr = R && [0, 1, 2].map((k) => med(R, y, k));
+      const ay = Math.min(1, Math.min(y, bh - 1 - y) / F);
+      for (let x = 0; x < bw; x++) {
+        const t = x / (bw - 1), a = ay * Math.min(1, Math.min(x, bw - 1 - x) / F), p = (y * bw + x) * 4;
+        for (let k = 0; k < 3; k++) {
+          const c = cl && cr ? cl[k] * (1 - t) + cr[k] * t : (cl || cr)[k];
+          d[p + k] = Math.round(d[p + k] * (1 - a) + c * a);
+        }
+      }
+    }
+    g.putImageData(im, bx, by);
+  }
+  // the uploaded image turned once into a 1080 square JPEG and kept in this browser — every post uses it until replaced
+  async function keepOwn(file) {
+    const url = URL.createObjectURL(file), img = await loadImg(url);
+    const c = document.createElement('canvas'); c.width = c.height = W; coverFit(c.getContext('2d'), img);
+    URL.revokeObjectURL(url);
+    const du = c.toDataURL('image/jpeg', 0.92);
+    ls.set('fbCoverOwn', du);
+    return { du, kept: ls.get('fbCoverOwn') === du };
   }
   /* ---------- the concept image of the opening: a full shopping cart and the season's signs around it ---------- */
   function cart(g, cx, top, w) {
@@ -740,8 +809,9 @@
 
   /* ---------- the state and the page ---------- */
   // 05/12/2026: coverOn — the opening image or not ("not every deal needs a headline"); title / capDates — typed by hand
-  const S = Object.assign({ theme: 'weekly', from: isoToday(), to: isoToday(3), tag: null, open: '', cover: '', list: false, lines: '', items: [], coverOn: true, title: '', capDates: '' }, (() => { try { const x = JSON.parse(ls.get('fbPostDraft') || '{}'); delete x.items; return x; } catch (_) { return {}; } })());
-  const save = () => ls.set('fbPostDraft', JSON.stringify({ theme: S.theme, from: S.from, to: S.to, tag: S.tag, open: S.open, cover: S.cover, list: S.list, lines: S.lines, coverOn: S.coverOn, title: S.title, capDates: S.capDates, cutOn: S.cutOn !== false }));
+  const S = Object.assign({ theme: 'weekly', from: isoToday(), to: isoToday(3), tag: null, open: '', cover: '', list: false, lines: '', items: [], coverOn: true, title: '', capDates: '', covPos: 'mid' }, (() => { try { const x = JSON.parse(ls.get('fbPostDraft') || '{}'); delete x.items; return x; } catch (_) { return {}; } })());
+  S.coverImg = ls.get('fbCoverOwn') || '';   // 06/12/2026: the owner's own opening image, kept in this browser
+  const save = () => ls.set('fbPostDraft', JSON.stringify({ theme: S.theme, from: S.from, to: S.to, tag: S.tag, open: S.open, cover: S.cover, list: S.list, lines: S.lines, coverOn: S.coverOn, title: S.title, capDates: S.capDates, covPos: S.covPos, cutOn: S.cutOn !== false }));
   if (!THEMES[S.theme]) S.theme = 'weekly';
   if (S.tag == null) S.tag = THEMES[S.theme] ? THEMES[S.theme].tag : '';
   let root = null, capDirty = false;
@@ -802,7 +872,7 @@
     bind('fbFrom', 'from', 'all'); bind('fbTo', 'to', 'cap');
     // once the dates are changed by hand, the promotions' dates no longer replace them
     ['fbFrom', 'fbTo'].forEach((id) => $(id).addEventListener('input', () => { S.datesSet = true; })); bind('fbTag', 'tag', 'all'); bind('fbTitle', 'title', 'all'); bind('fbCapDates', 'capDates', 'cap'); bind('fbOpen', 'open', 'cap'); bind('fbCover', 'cover', 'cover'); bind('fbLines', 'lines');
-    $('fbFrom').addEventListener('change', () => { $('fbCover').placeholder = coverDates(); });
+    $('fbFrom').addEventListener('change', () => { $('fbCover').placeholder = coverDates(); reRenderSoon('cover'); });
     $('fbTo').addEventListener('change', () => { $('fbCover').placeholder = coverDates(); reRenderSoon('cover'); });
     $('fbGo').addEventListener('click', go);
     $('fbQuick').addEventListener('submit', (ev) => { ev.preventDefault(); quick($('fbBc').value); });
@@ -914,7 +984,9 @@
       '<label style="display:flex;gap:6px;align-items:center;font-weight:800;margin-top:6px"><input type="checkbox" id="fbCovOn"' + (S.coverOn !== false ? ' checked' : '') + '> עם תמונת פתיחה (כותרת ותאריכים) — בלי סימון, הפוסט הוא רק המוצרים</label>' +
       '<label style="display:flex;gap:6px;align-items:center;font-weight:700;margin-top:4px"><input type="checkbox" id="fbCutAll"' + (S.cutOn !== false ? ' checked' : '') + '> ✂ רקע שקוף בכל התמונות (בלי סימון — התמונה שלמה על כרטיס לבן). אפשר גם לכל מוצר בנפרד — בודקים בתמונה שהמוצר שלם</label>' +
       '<div class="fb-grid" style="margin-top:8px"><div class="fb-it fb-cov"' + (S.coverOn !== false ? '' : ' style="opacity:.35"') + '><canvas id="fbCv"></canvas><div style="font-weight:800;margin-top:6px">' + (S.coverOn !== false ? '⭐ תמונת פתיחה' : '⭐ תמונת פתיחה — לא בפוסט') + '</div>' +
-      '<div class="acts"><label class="btn" style="cursor:pointer">🖼 תמונת קונספט משלי<input type="file" accept="image/*" id="fbCovImg" hidden></label>' + (S.coverImg ? '<button class="btn" id="fbCovImgX">↺ הציור של התבנית</button>' : '') + '</div></div>' +
+      '<div class="acts"><label class="btn" style="cursor:pointer">🖼 תמונת קונספט משלי<input type="file" accept="image/*" id="fbCovImg" hidden></label>' + (S.coverImg ? '<button class="btn" id="fbCovImgX">↺ הציור של התבנית</button>' : '') + '</div>' +
+        (S.coverImg ? '<label class="c" style="margin-top:6px;font-size:13px">התאריכים על התמונה שלי<select id="fbCovPos"><option value="mid"' + (!['bl', 'br', 'none'].includes(S.covPos) ? ' selected' : '') + '>שורה אחת מתחת לכותרת (כמו בסופר שוק)</option><option value="bl"' + (S.covPos === 'bl' ? ' selected' : '') + '>בפינה השמאלית למטה (כמו בחג המולד)</option><option value="br"' + (S.covPos === 'br' ? ' selected' : '') + '>בפינה הימנית למטה</option><option value="none"' + (S.covPos === 'none' ? ' selected' : '') + '>בלי לגעת בתאריכים</option></select></label>' +
+          '<div class="note" style="margin-top:4px">' + (S.ownNote || 'התמונה שלך נשמרת ומשמשת בכל פוסט. רק התאריכים מתעדכנים לפי "מתאריך / עד תאריך" (או לפי מה שנכתב ב"התאריכים בתמונת הפתיחה").') + '</div>' : '') + '</div>' +
       S.items.map((it, i) => itemHtml(it, i)).join('') + '</div></div>' +
       '<div class="box"><h4>4. הטקסט של הפוסט</h4><label style="display:flex;gap:6px;align-items:center;font-size:13.5px"><input type="checkbox" id="fbList"' + (S.list ? ' checked' : '') + '> להוסיף לטקסט את רשימת המוצרים והמחירים</label>' +
       '<textarea id="fbCap" rows="9" style="margin-top:6px"></textarea><div class="row" style="margin-top:6px"><button class="btn" id="fbCopy">📋 העתקת הטקסט</button><button class="btn" id="fbCapReset">↺ טקסט מחדש</button></div></div>' +
@@ -929,8 +1001,14 @@
     S.items.forEach((it, i) => bindItem(it, i));
     $('fbCovOn').addEventListener('change', () => { S.coverOn = $('fbCovOn').checked; save(); drawOut(); });
     $('fbCutAll').addEventListener('change', () => { S.cutOn = $('fbCutAll').checked; S.items.forEach((it) => { delete it.cut; }); save(); drawOut(); });
-    $('fbCovImg').addEventListener('change', (ev) => { const f = ev.target.files[0]; if (!f) return; S.coverImg = URL.createObjectURL(f); drawOut(); });
-    if ($('fbCovImgX')) $('fbCovImgX').addEventListener('click', () => { S.coverImg = ''; drawOut(); });
+    $('fbCovImg').addEventListener('change', async (ev) => {
+      const f = ev.target.files[0]; if (!f) return;
+      try { const r = await keepOwn(f); S.coverImg = r.du; S.ownNote = r.kept ? '' : 'התמונה בשימוש עכשיו, אבל לא נשמרה בדפדפן (אין מקום). בפעם הבאה יהיה צריך להעלות אותה שוב.'; }
+      catch (_) { S.ownNote = 'לא הצלחתי לפתוח את התמונה. נסו קובץ JPG או PNG.'; }
+      drawOut();
+    });
+    if ($('fbCovImgX')) $('fbCovImgX').addEventListener('click', () => { if (!confirm('לחזור לציור של התבנית? התמונה שלך תימחק מהדפדפן הזה.')) return; S.coverImg = ''; S.ownNote = ''; try { localStorage.removeItem('fbCoverOwn'); } catch (_) {} drawOut(); });
+    if ($('fbCovPos')) $('fbCovPos').addEventListener('change', () => { S.covPos = $('fbCovPos').value; save(); reRenderSoon('cover'); });
     $('fbList').addEventListener('change', () => { S.list = $('fbList').checked; save(); if (!capDirty) $('fbCap').value = caption(); });
     $('fbCap').value = caption();
     $('fbCap').addEventListener('input', () => { capDirty = true; });
