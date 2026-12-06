@@ -665,6 +665,12 @@
     // the owner's own opening image is the whole opening, as designed; only its dates' corner is wiped and written again
     const mine = S.coverImg ? await loadImg(S.coverImg).catch(() => null) : null;
     if (mine) { coverFit(g, mine); if (S.covPos !== 'none') ownDates(g); return; }
+    // 06/12/2026 (the owner: "the סופר שוק template exactly as I sent"): the סופר שוק theme's opening IS the owner's image
+    // (fb-shuk.jpg, from the 29/11 post) — on every computer and phone, and in the automatic run; only the date line is replaced
+    if (S.theme === 'shuk') {
+      const own = await loadImg('fb-shuk.jpg').catch(() => null);
+      if (own) { coverFit(g, own); const k = S.covPos; S.covPos = 'mid'; ownDates(g); S.covPos = k; return; }
+    }
     background(g, T);
     g.save(); const sc = 1.5; g.translate((W - 560 * sc) / 2 - 20 * sc, 30); g.scale(sc, sc); T.badge(g, S); g.restore();
     const dates = S.cover || coverDates();
@@ -1110,7 +1116,8 @@
       const L = (it.L && it.L[lang]) || (it.lang === lang ? it : null) || it;
       return [L.n1, L.n2].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim() + ' ' + priceText(it, lang);
     });
-    return open + days + (names.length ? (ar ? ': ' : ': ') + names.join(ar ? '، ' : ', ') + (ar ? ' والمزيد!' : ' ועוד!') : '');
+    // 06/12/2026 (the owner): every product on its own line, not one run separated by commas
+    return open + days + (names.length ? ':\n' + names.join('\n') + '\n' + (ar ? 'والمزيد!' : 'ועוד!') : '');
   }
   function smsRefresh() {
     if (!$('fbSms')) return;
@@ -1128,7 +1135,7 @@
     if (!r || !r.ok) { box.innerHTML = '<h4>6. 📱 הודעת SMS לחברי המועדון</h4><p class="bad">' + e((r && r.error) || 'שגיאה') + '</p>'; return; }
     if (!SM.at && S.from > isoToday()) SM.at = (() => { const d = new Date(S.from + 'T12:00:00'); d.setDate(d.getDate() - 1); return isoOf(d) + 'T20:00'; })();
     const G = r.groups, gl = (l) => G.length ? G.map((g) => '<label style="display:inline-flex;gap:4px;align-items:center;margin-inline-end:10px"><input type="checkbox" data-g="' + l + '" value="' + g.n + '"' + (g.lang === l ? ' checked' : '') + '> ' + e(g.name || 'קבוצה') + ' <span class="note">(' + g.n + ')</span></label>').join('') : '<span class="bad">עוד אין קבוצות — הוסיפו למטה</span>';
-    const msg = (l, t) => '<div class="c" style="flex:1 1 320px;min-width:0"><b>' + t + '</b><textarea id="smT_' + l + '" rows="4" maxlength="600"' + (l === 'ar' ? ' dir="rtl" lang="ar"' : '') + ' style="margin-top:4px"></textarea>' +
+    const msg = (l, t) => '<div class="c" style="flex:1 1 320px;min-width:0"><b>' + t + '</b><textarea id="smT_' + l + '" rows="8" maxlength="600"' + (l === 'ar' ? ' dir="rtl" lang="ar"' : '') + ' style="margin-top:4px"></textarea>' +
       '<div class="note">נשלח לקבוצות: ' + gl(l) + '</div><pre id="smP_' + l + '" dir="rtl" style="white-space:pre-wrap;background:#f1f5f9;border-radius:8px;padding:6px 8px;font:inherit;font-size:12.5px;margin:4px 0"></pre><div class="note" id="smN_' + l + '"></div></div>';
     box.innerHTML = '<h4>6. 📱 הודעת SMS לחברי המועדון — עברית וערבית</h4>' +
       (r.ready ? '' : '<div class="warn">שליחת SMS עוד לא מופעלת בשרת.</div>') +
