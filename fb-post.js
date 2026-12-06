@@ -654,10 +654,70 @@
   }
   async function renderCard(it, cv) {
     cv.width = cv.height = W; const g = cv.getContext('2d'); const T = THEMES[S.theme] || THEMES.weekly;
+    // 06/12/2026 (the owner sent his own סופר שוק product image, כרוב לבן): the סופר שוק card is his design — its background,
+    // the "סופר סטאר / סופר שוק!" title top left and the logo top right come from that file (fb-shuk-card.jpg, the product and
+    // texts taken out); the name and the deal written in his fonts. A title typed by hand → the drawn design as before
+    if (S.theme === 'shuk' && !S.title) {
+      const plate = await loadImg('fb-shuk-card.jpg').catch(() => null);
+      if (plate) {
+        g.drawImage(plate, 0, 0, W, W);
+        drawPhotos(g, await photosOf(it), 110, 320, 860, 540);
+        const end = shukPrice(g, it); shukName(g, it, end); drawNote(g, it);
+        return;
+      }
+    }
     background(g, T); T.badge(g, S);
     await drawLogo(g, W - 50 - 270, 26, 270);
     drawPhotos(g, await photosOf(it), 90, 330, 900, 500);
     const end = drawPrice(g, it); drawName(g, it, end); drawNote(g, it);
+  }
+  // the owner's סופר שוק card, measured on his file (06/12/2026): the deal bottom left, read right to left —
+  // [qty: Heebo Black 143] [unit ב-: Heebo Regular 72] [price: Heebo Black 177] [₪: Heebo Bold 36], the Black digits
+  // narrowed to 85% as in his design; the name bottom right, Heebo SemiBold 61, both lines the same size
+  const SQ = 0.85;
+  function shukPrice(g, it) {
+    const pr = money(it.price); if (!pr) return 60;
+    const [int, dec] = pr.split('.'), cents = dec && dec !== '00' ? dec : '', d = deal(it);
+    const T = [   // left to right
+      { t: '₪', w: 700, p: 36, base: 1014 },
+      { t: int, w: 900, p: 177, base: 1017, sq: true },
+    ];
+    if (cents) T.push({ t: cents, w: 900, p: 72, base: 1017 - 70, sq: true, u: true, gap: 6 });
+    // the unit as in his design: narrowed like the digits, gershayim (ק״ג) and the words close together (ק״גב-)
+    if (d.word) T.push({ t: d.word.replace(/"/g, '״').replace(/ /g, ' '), w: 400, p: 72, base: 1012, rtl: true, sq: true, gap: 12 });
+    if (d.q) T.push({ t: d.q, w: 900, p: 143, base: 1014, sq: true, gap: 8 });
+    g.save(); g.fillStyle = '#fff'; g.shadowColor = 'rgba(0,20,80,.25)'; g.shadowBlur = 6; g.textAlign = 'left';
+    const wOf = (o) => { font(g, o.w, o.p); if (o.rtl) rtl(g); else ltr(g); return g.measureText(o.t).width * (o.sq ? SQ : 1); };
+    let tot = 0; T.forEach((o) => { tot += wOf(o) + (o.gap || 0); });
+    const k = Math.min(1, 560 / tot);
+    let x = 65;
+    T.forEach((o) => {
+      x += (o.gap || 0) * k; const ww = wOf(o) * k; font(g, o.w, o.p * k);
+      if (o.rtl) rtl(g); else ltr(g);
+      g.save(); g.translate(x, o.base); if (o.sq) g.scale(SQ, 1);
+      if (o.rtl) { g.textAlign = 'right'; g.fillText(o.t, ww / (o.sq ? SQ : 1), 0); } else g.fillText(o.t, 0, 0);
+      g.restore();
+      if (o.u) g.fillRect(x, o.base + 8 * k, ww, 6 * k);
+      x += ww;
+    });
+    g.restore();
+    return x;
+  }
+  function shukName(g, it, priceEnd) {
+    let lines = [it.n1, it.n2].map((s) => String(s || '').trim()).filter(Boolean);
+    // one line of two words or more → two lines, as in his design (כרוב / לבן): the split that leaves the lines closest in length
+    if (lines.length === 1 && /\s/.test(lines[0])) {
+      const w = lines[0].split(/\s+/); let best = 1, diff = 1e9;
+      for (let i = 1; i < w.length; i++) { const a = w.slice(0, i).join(' ').length, b = w.slice(i).join(' ').length; if (Math.abs(a - b) < diff) { diff = Math.abs(a - b); best = i; } }
+      lines = [w.slice(0, best).join(' '), w.slice(best).join(' ')];
+    }
+    g.save(); rtl(g); g.textAlign = 'right'; g.fillStyle = '#fff'; g.shadowColor = 'rgba(0,20,80,.25)'; g.shadowBlur = 6;
+    const maxW = Math.max(260, W - 68 - (priceEnd || 0) - 40);
+    let p = 61; font(g, 600, p);
+    while (p > 30 && lines.some((s) => g.measureText(s).width > maxW)) { p -= 2; font(g, 600, p); }
+    const ys = lines.length === 1 ? [1014] : [948, 1014];
+    lines.forEach((s, i) => g.fillText(s, W - 68, ys[i]));
+    g.restore();
   }
   async function renderCover(cv) {
     cv.width = cv.height = W; const g = cv.getContext('2d'); const T = THEMES[S.theme] || THEMES.weekly;
@@ -831,7 +891,7 @@
 
   async function fontsReady() {
     if (!document.fonts || !document.fonts.load) return;
-    try { await Promise.all(['900 60px Heebo', '800 60px Heebo', '700 60px Heebo', '600 30px Heebo', '400 60px "Great Vibes"'].map((f) => document.fonts.load(f, 'אבג Abc'))); } catch (_) {}
+    try { await Promise.all(['900 60px Heebo', '800 60px Heebo', '700 60px Heebo', '600 30px Heebo', '400 60px Heebo', '400 60px "Great Vibes"'].map((f) => document.fonts.load(f, 'אבג Abc'))); } catch (_) {}
     try { await Promise.all(['900 60px Cairo', '800 60px Cairo', '700 60px Cairo', '600 30px Cairo'].map((f) => document.fonts.load(f, 'عروض رمضان'))); } catch (_) {}
   }
 
@@ -840,7 +900,7 @@
     root = el; API = (opt && opt.api) || null;
     if (!document.querySelector('link[data-fbfonts]')) {
       const l = document.createElement('link'); l.rel = 'stylesheet'; l.dataset.fbfonts = '1';
-      l.href = 'https://fonts.googleapis.com/css2?family=Heebo:wght@600;700;800;900&family=Cairo:wght@600;700;800;900&family=Great+Vibes&display=swap'; document.head.appendChild(l);
+      l.href = 'https://fonts.googleapis.com/css2?family=Heebo:wght@400;600;700;800;900&family=Cairo:wght@600;700;800;900&family=Great+Vibes&display=swap'; document.head.appendChild(l);
     }
     if (!document.getElementById('fbCss')) document.head.insertAdjacentHTML('beforeend', '<style id="fbCss">' +
       '.fb-th{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:6px}.fb-th button{border:2px solid #dbe3ec;border-radius:12px;padding:8px 4px;background:#fff;font:inherit;font-weight:800;cursor:pointer;display:grid;gap:2px;justify-items:center}' +
