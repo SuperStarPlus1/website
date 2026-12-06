@@ -682,7 +682,7 @@
   // under the title, "שני 30/11 - רביעי 02/12", a soft shadow. bl / br — as in the Christmas post (02/12): two white lines
   // in a bottom corner, "חמישי - ראשון" and below it "06/12 - 03/12"
   const OWN_POS = {
-    mid: { box: [232, 476, 616, 76], from: 'both' },
+    mid: { box: [232, 476, 616, 84], from: 'both', f: 6, below: true },   // 06/12: measured on the owner's full-size file — the title's outline ends at 475, the old date line runs 486–542
     bl: { box: [44, 922, 284, 128], from: 'right' },
     br: { box: [W - 44 - 284, 922, 284, 128], from: 'left' },
   };
@@ -690,7 +690,7 @@
     const key = OWN_POS[S.covPos] ? S.covPos : 'mid', P = OWN_POS[key], [bx, by, bw, bh] = P.box;
     const typed = String(S.cover || '').trim();
     if (!typed && !(S.from && S.to)) return;
-    wipe(g, bx, by, bw, bh, P.from);
+    wipe(g, bx, by, bw, bh, P.from, P.f, P.below);
     g.save(); g.fillStyle = '#fff'; g.textBaseline = 'alphabetic';
     if (key === 'mid') {
       const t = typed || dayOf(S.from) + ' ' + dm(S.from) + ' - ' + dayOf(S.to) + ' ' + dm(S.to);
@@ -712,19 +712,26 @@
   // the old dates wiped: every row of the box takes the colour of the image just beside it — from both sides, blended
   // across (the light rays of the background), or from one side (a corner: the edge of the image is fireworks) — and the
   // box's edges blended into the image so no frame shows
-  function wipe(g, bx, by, bw, bh, from) {
-    const F = 14, SW = 12;
+  function wipe(g, bx, by, bw, bh, from, f, below) {
+    const F = f || 14, SW = 12;   // F — how soft the box's edges are; a thin margin (the 'mid' line) needs a short one
     const strip = (x) => g.getImageData(Math.max(0, Math.min(W - SW, x)), by, SW, bh).data;
     const L = from !== 'right' ? strip(bx - SW - 2) : null, R = from !== 'left' ? strip(bx + bw + 2) : null;
     const med = (d, y, k) => { const v = []; for (let i = 0; i < SW; i++) v.push(d[(y * SW + i) * 4 + k]); v.sort((a, b) => a - b); return v[SW >> 1]; };
     const im = g.getImageData(bx, by, bw, bh), d = im.data;
+    // below — the fill also slides, row by row, into the colour just under the box (column by column), so the background's
+    // light rays carry on and the box's bottom edge doesn't show (06/12, the owner's full-size סופר שוק file)
+    const B = below && g.getImageData(bx, Math.min(W - SW, by + bh + 2), bw, SW).data;
+    const colB = B && Array.from({ length: bw }, (_, x) => [0, 1, 2].map((k) => { const v = []; for (let j = 0; j < SW; j++) v.push(B[(j * bw + x) * 4 + k]); v.sort((a, b) => a - b); return v[SW >> 1]; }));
+    const sideAt = (y, x, k) => { const t = x / (bw - 1); return L && R ? med(L, y, k) * (1 - t) + med(R, y, k) * t : med(L || R, y, k); };
+    const lastRow = colB && Float32Array.from({ length: bw * 3 }, (_, i) => sideAt(bh - 1, (i / 3) | 0, i % 3));
     for (let y = 0; y < bh; y++) {
       const cl = L && [0, 1, 2].map((k) => med(L, y, k)), cr = R && [0, 1, 2].map((k) => med(R, y, k));
       const ay = Math.min(1, Math.min(y, bh - 1 - y) / F);
       for (let x = 0; x < bw; x++) {
         const t = x / (bw - 1), a = ay * Math.min(1, Math.min(x, bw - 1 - x) / F), p = (y * bw + x) * 4;
         for (let k = 0; k < 3; k++) {
-          const c = cl && cr ? cl[k] * (1 - t) + cr[k] * t : (cl || cr)[k];
+          let c = cl && cr ? cl[k] * (1 - t) + cr[k] * t : (cl || cr)[k];
+          if (colB) c += (colB[x][k] - lastRow[x * 3 + k]) * (y / (bh - 1));
           d[p + k] = Math.round(d[p + k] * (1 - a) + c * a);
         }
       }
