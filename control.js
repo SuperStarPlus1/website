@@ -17,7 +17,7 @@
   const $ = (id) => document.getElementById(id);
   const e = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const appState = () => (typeof state !== 'undefined' ? state : null);
-  const isAdmin = () => !!(appState() && appState().mgr && appState().mgr.role === 'אדמין');
+  const isAdmin = () => !!(appState() && appState().mgr && ['אדמין', 'בקרה'].includes(appState().mgr.role));   // בקרה (07/12/2026): view — control-role.js
   const mAuth = () => (typeof mgrAuth === 'function' ? mgrAuth() : {});
   const XS_URL = '/vendor/xlsx-js-style-1.2.0.min.js';
   const nis = (v) => '₪' + Math.round(Number(v || 0)).toLocaleString('he-IL');
@@ -271,10 +271,12 @@
   }
   function close() { $('crOv').classList.add('hidden'); document.body.style.overflow = ''; }
   function leave(fn) { close(); setTimeout(fn, 0); }
-  const go = (id) => leave(() => { const b = $(id); if (b) b.click(); });
+  // בקרה (07/12/2026): a link to a screen the role may not open says so (control-role.js)
+  const noAccess = () => alert('אין גישה למסך הזה בתפקיד בקרה');
+  const go = (id) => { if (window.mgrMayOpen && !window.mgrMayOpen(id)) return noAccess(); leave(() => { const b = $(id); if (b) b.click(); }); };
   const openDash = () => leave(() => window.openSalesDash && window.openSalesDash());
   const openAs = () => leave(() => window.openAssortment && window.openAssortment());
-  const openBf = () => leave(() => window.openBranchFile && window.openBranchFile());
+  const openBf = () => { if (window.mgrMayOpen && !window.mgrMayOpen('bfMgrBtn')) return noAccess(); leave(() => window.openBranchFile && window.openBranchFile()); };
 
   async function load(fresh) {
     if (busy) return;

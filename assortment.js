@@ -17,6 +17,8 @@
 //   simulator: cut the weakest X% of the active SKUs (by default without the protected) → the sales / profit at risk,
 //     the stock freed, the MQI after (the productive share without them)
 //   dead stock = packaged products with stock and no sale in the period (value at cost, before VAT)
+// 07/12/2026: the SKU list sorts by sales or by quantity, with a minimum quantity; 🏆 the top 20 of every department
+//   (quantity + sales, by sales or by quantity, also an Excel sheet). Additions — the ranking itself stays by sales.
 // Uses the app's globals: apiPost, mgrAuth, state; the sd-* styles of sales-dash.js. Charts: Chart.js (cdnjs);
 // Excel: /vendor/xlsx-js-style.
 (function () {
@@ -24,7 +26,7 @@
   const $ = (id) => document.getElementById(id);
   const e = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const appState = () => (typeof state !== 'undefined' ? state : null);
-  const isAdmin = () => !!(appState() && appState().mgr && appState().mgr.role === 'אדמין');
+  const isAdmin = () => !!(appState() && appState().mgr && ['אדמין', 'בקרה'].includes(appState().mgr.role));   // בקרה (07/12/2026): view — control-role.js
   const mAuth = () => (typeof mgrAuth === 'function' ? mgrAuth() : {});
   const CHART_URL = 'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js';
   const XS_URL = '/vendor/xlsx-js-style-1.2.0.min.js';
@@ -59,6 +61,11 @@
   const P = { from: '', to: '', dep: '' };
   const SIM = { pct: 20, prot: true };
   let D = null, W = null, tab = 'cut', search = '', limit = 200, charts = [];
+  // 07/12/2026 (the owner): the list also by quantity (to check the VIP — many are promo items) and a minimum
+  // quantity; 🏆 the top 20 per department, by sales or by quantity. Additions — the ranking itself stays by sales
+  const LS = { sort: 'sales', minQty: '' };
+  const TOP = { by: 'sales', n: 20, open: {} };
+  const qtyTxt = (x) => num(x.qty, x.weighed ? 1 : 0) + (x.weighed ? ' ק"ג' : '');
 
   document.head.insertAdjacentHTML('beforeend', '<style>' +
     '#asOv{position:fixed;inset:0;z-index:9000;background:#eef2f7;overflow:auto;direction:rtl;font-family:inherit}#asOv.hidden{display:none}' +
@@ -98,6 +105,13 @@
     '.ff-act li{display:flex;gap:10px;align-items:flex-start;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;cursor:pointer;line-height:1.5;font-size:13.5px}.ff-act li:hover{background:#eef2ff}' +
     '.ff-act li b.n{flex:none;width:24px;height:24px;border-radius:50%;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:13px}' +
     '#asOv input[type=range]{width:100%;accent-color:#4d9e1f}' +
+    '.ff-sort{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 8px;font-size:13px;font-weight:700;color:#334155}' +
+    '.ff-sort button{border:1.5px solid #cbd5e1;background:#fff;color:#334155;border-radius:99px;padding:4px 12px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}.ff-sort button.on{background:#1e40af;border-color:#1e40af;color:#fff}' +
+    '.ff-sort label{display:inline-flex;align-items:center;gap:6px;margin-inline-start:8px}.ff-sort input{width:90px;border:1.5px solid #cbd5e1;border-radius:8px;padding:4px 8px;font:inherit;font-size:13px}' +
+    '.ff-top20{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,470px),1fr));gap:10px;align-items:start}@media (max-width:560px){.ff-top20{grid-template-columns:1fr}}' +
+    '.ff-top20 details{border:1px solid #e2e8f0;border-radius:12px;background:#fff;overflow:hidden}.ff-top20 summary{cursor:pointer;padding:8px 12px;background:#f8fafc;font-weight:800;display:flex;gap:8px;align-items:center;flex-wrap:wrap;list-style:none}' +
+    '.ff-top20 summary::-webkit-details-marker{display:none}.ff-top20 summary .s{font-weight:600;color:#64748b;font-size:12px}.ff-top20 details[open] summary{border-bottom:1px solid #e2e8f0}' +
+    '.ff-top20 table{width:100%}.ff-top20 td.r{color:#94a3b8;font-weight:700;width:22px}' +
     '@media (max-width:760px){.ff-sim{grid-template-columns:repeat(2,minmax(0,1fr))}#asOv .o{display:none}.ff-kv{font-size:32px}.ff-opp .big{font-size:36px}.ff-top h2{font-size:18px}}' +
     '</style>');
 
@@ -315,9 +329,51 @@
       '<td class="n o">' + (d.consider ? num(d.consider) : '') + '</td><td class="n">' + (d.dead ? num(d.dead) : '') + '</td><td class="n o">' + (d.deadVal ? nis(d.deadVal) : '') + '</td></tr>').join('');
     const depsCard = P.dep ? '' : '<div class="sd-card wide" id="asDeps"><h3>🏷 לפי מחלקה <small>לחיצה על מחלקה — הניתוח בתוכה בלבד</small></h3><div class="sd-scroll"><table class="sd-tbl">' +
       '<tr><th>מחלקה</th><th class="n">SKU</th><th class="n">מכירות</th><th class="n o">% מהחנות</th><th class="n o">רבי מכר</th><th class="n">לצמצום</th><th class="n o">לשיקול</th><th class="n">מלאי מת</th><th class="n o">שווי מלאי מת</th></tr>' + depRows + '</table></div></div>';
-    $('asBody').innerHTML = bar + partial + old + row1 + row2 + row3 + '<div class="sd-grid">' + depsCard + listCard() + rulesCard() + '</div>';
+    $('asBody').innerHTML = bar + partial + old + row1 + row2 + row3 + '<div class="sd-grid">' + depsCard + topCard() + listCard() + rulesCard() + '</div>';
     wire();
     drawCharts();
+  }
+
+  // 🏆 the top N SKU of every department (07/12/2026) — by sales or by quantity; the active SKU of the period
+  function topLists() {
+    const w = W, by = {};
+    w.items.forEach((x) => { (by[x.dep] || (by[x.dep] = [])).push(x); });
+    const key = TOP.by === 'qty' ? (x) => x.qty : (x) => x.sales;
+    return w.deps.filter((d) => by[d.dep]).map((d) => {
+      const xs = by[d.dep].slice().sort((a, b) => key(b) - key(a));
+      const top = xs.slice(0, TOP.n);
+      return { dep: d.dep, name: d.name, items: xs.length, sales: d.sales, top,
+        topSales: top.reduce((s, x) => s + x.sales, 0), vip: top.filter((x) => x.g === 'A').length };
+    });
+  }
+  function topCard() {
+    const w = W, L = topLists();
+    const blocks = L.map((d, i) => {
+      const isOpen = TOP.open[d.dep] != null ? TOP.open[d.dep] : (!!P.dep || i < 2);
+      const rows = d.top.map((x, k) => { const g = GK[x.g];
+        return '<tr><td class="r">' + (k + 1) + '</td><td><b>' + e(x.name) + '</b><div class="ff-rule" dir="ltr" style="text-align:right">' + e(x.barcode) + '</div></td>' +
+          '<td class="n"' + (TOP.by === 'qty' ? ' style="font-weight:800"' : '') + '>' + qtyTxt(x) + '</td><td class="n"' + (TOP.by === 'sales' ? ' style="font-weight:800"' : '') + '>' + nis(x.sales) + '</td>' +
+          '<td class="n o">' + pct(d.sales ? x.sales / d.sales : 0, 1) + '</td><td>' + (g ? '<span class="ff-g" style="background:' + g.bg + ';color:' + g.c + '">' + g.short + '</span>' : '') + '</td></tr>'; }).join('');
+      return '<details data-dep="' + (d.dep == null ? '' : d.dep) + '"' + (isOpen ? ' open' : '') + '><summary>🏷 ' + e(d.name) +
+        '<span class="s">' + num(d.items) + ' SKU · ' + nis(d.sales) + ' · ה-' + num(d.top.length) + ' המובילים = ' + pct(d.sales ? d.topSales / d.sales : 0, 0) + ' מהמחלקה · ' + num(d.vip) + ' מהם VIP</span></summary>' +
+        '<div class="sd-scroll"><table class="sd-tbl"><tr><th></th><th>SKU</th><th class="n">כמות</th><th class="n">סכום מכירות</th><th class="n o">% מהמחלקה</th><th>דירוג</th></tr>' + rows + '</table></div></details>';
+    }).join('');
+    return '<div class="sd-card wide" id="asTop"><h3>🏆 ' + TOP.n + ' המובילים בכל מחלקה <small>' + e(D.from === D.to ? mName(D.from) : mShort(D.from) + '–' + mName(D.to)) + ' · כמות וסכום מכירות</small>' +
+      '<span style="flex:1"></span><span class="ff-sort" id="asTopBy" style="margin:0"><span>לפי:</span><button data-s="sales"' + (TOP.by === 'sales' ? ' class="on"' : '') + '>💰 סכום</button>' +
+      '<button data-s="qty"' + (TOP.by === 'qty' ? ' class="on"' : '') + '>📦 כמות</button>' +
+      '<button data-x="1">' + (L.every((d, i) => (TOP.open[d.dep] != null ? TOP.open[d.dep] : (!!P.dep || i < 2))) ? '➖ לסגור הכול' : '➕ לפתוח הכול') + '</button></span></h3>' +
+      '<div class="ff-rule" style="margin-bottom:8px">לחיצה על מחלקה פותחת או סוגרת אותה. מוצר שקיל — הכמות בק"ג. הדירוג (VIP וכו\') נשאר לפי סכום המכירות בכל החנות.</div>' +
+      (L.length ? '<div class="ff-top20">' + blocks + '</div>' : '<div class="sd-empty">אין מכירות בתקופה</div>') + '</div>';
+  }
+  function wireTop() {
+    const el = $('asTop'); if (!el) return;
+    $('asTopBy').addEventListener('click', (ev) => {
+      const b = ev.target.closest('button'); if (!b) return;
+      if (b.dataset.x) { const all = b.textContent.indexOf('לסגור') < 0; topLists().forEach((d) => { TOP.open[d.dep] = all; }); }
+      else if (b.dataset.s !== TOP.by) TOP.by = b.dataset.s; else return;
+      el.outerHTML = topCard(); wireTop();
+    });
+    el.querySelectorAll('details').forEach((d) => d.addEventListener('toggle', () => { TOP.open[d.dataset.dep === '' ? null : Number(d.dataset.dep)] = d.open; }));
   }
 
   function simCard() {
@@ -348,6 +404,7 @@
     return '<div class="ff-c"><div class="in"><h3>✅ מה לעשות עכשיו</h3><ul class="ff-act">' +
       li('#15803d', ++i, '<b>רבי מכר – VIP (' + num(A.items) + ' SKU, ' + pct(A.sales / w.total, 0) + ' מהמכירות):</b> לוודא מלאי ומיקום טוב.' +
         (w.vipNoStock.length ? ' <b style="color:#dc2626">' + num(w.vipNoStock.length) + ' מהם בלי מלאי בקומקס עכשיו!</b>' : ''), w.vipNoStock.length ? 'vipOut' : 'A') +
+      li('#0b1530', ++i, '<b>🏆 ' + TOP.n + ' המובילים בכל מחלקה:</b> הכמות וסכום המכירות של כל אחד — לפי סכום או לפי כמות.', 'top') +
       li('#dc2626', ++i, '<b>דלי-מכר לצמצום מיידי:</b> ' + num(w.cut.length) + ' SKU שמביאים ' + share(w.cutSales / w.total) + ' מהמכירות — לא להזמין שוב, לגמור מלאי.', 'cut') +
       li('#f97316', ++i, '<b>חלשים לשיקול דעת:</b> ' + num(w.consider.length) + ' SKU — לבדוק כפילויות מול מוצרים דומים.', 'consider') +
       (w.dead.length ? li('#78350f', ++i, '<b>מלאי מת:</b> ' + num(w.dead.length) + ' SKU עם מלאי שלא נמכרו בתקופה — ' + nis(w.deadVal) + ' בעלות. מבצע חיסול או החזרה לספק.', 'dead') : '') +
@@ -372,22 +429,30 @@
         (xs.length > limit ? '<button class="ff-more" id="asMore">עוד ' + num(Math.min(200, xs.length - limit)) + ' מתוך ' + num(xs.length - limit) + '</button>' : '');
     } else {
       const src = tab === 'sim' ? simulate().xs : tab === 'gone' ? w.gone : tab === 'vipOut' ? w.vipNoStock : w.items.filter((x) => tab === 'all' || x.act === tab || x.g === tab);
-      const xs = src.filter(match);
-      if (tab === 'cut' || tab === 'consider' || tab === 'protected' || tab === 'sim') xs.sort((a, b) => a.sales - b.sales);
+      const minQ = Number(LS.minQty) || 0;
+      const xs = src.filter((x) => match(x) && (!minQ || x.qty >= minQ));
+      const asc = tab === 'cut' || tab === 'consider' || tab === 'protected' || tab === 'sim';
+      const key = LS.sort === 'qty' ? (x) => x.qty : (x) => x.sales;
+      if (asc || LS.sort === 'qty') xs.sort((a, b) => asc ? key(a) - key(b) : key(b) - key(a));
       body = '<table class="sd-tbl"><tr><th>SKU</th><th class="o">מחלקה</th><th class="o">ספק</th><th class="n">כמות</th><th class="n">מכירות</th><th class="n o">% מהמכירות</th><th class="n o">רווח גולמי</th><th class="n o">חודשים שנמכר</th><th class="n o">מלאי</th><th>דירוג</th></tr>' +
         xs.slice(0, limit).map((x) => { const g = GK[x.g];
           return '<tr><td><b>' + e(x.name) + '</b><div class="ff-rule" dir="ltr" style="text-align:right">' + e(x.barcode) + '</div></td><td class="o">' + e(w.names.dep[x.dep] || '') + '</td><td class="o">' + e(w.names.spk[x.spk] || '') + '</td>' +
-            '<td class="n">' + num(x.qty, x.weighed ? 1 : 0) + '</td><td class="n">' + nis(x.sales) + '</td><td class="n o">' + (x.share == null ? '' : share(x.share)) + '</td>' +
+            '<td class="n"' + (LS.sort === 'qty' ? ' style="font-weight:800"' : '') + '>' + qtyTxt(x) + '</td><td class="n">' + nis(x.sales) + '</td><td class="n o">' + (x.share == null ? '' : share(x.share)) + '</td>' +
             '<td class="n o">' + (x.margin == null ? '—' : pct(x.margin, 1)) + '</td><td class="n o">' + x.months + '/' + w.months + '</td><td class="n o">' + (x.stock == null ? '' : num(x.stock, 1)) + '</td>' +
             '<td>' + (g ? '<span class="ff-g" style="background:' + g.bg + ';color:' + g.c + '">' + g.short + '</span>' : '<span class="ff-g" style="background:#f1f5f9;color:#64748b">' + (x.arc ? '🗄 בארכיון מ-' + x.arc.split('-').reverse().slice(0, 2).join('/') : 'יצא מהמדף') + '</span>') +
             (x.prot || []).map((p) => '<span class="ff-p">' + PROT[p] + '</span>').join('') + '</td></tr>'; }).join('') + '</table>' +
         (xs.length > limit ? '<button class="ff-more" id="asMore">עוד ' + num(Math.min(200, xs.length - limit)) + ' מתוך ' + num(xs.length - limit) + '</button>' : '') +
-        (!xs.length ? '<div class="sd-empty">אין SKU ברשימה</div>' : '');
+        (!xs.length ? '<div class="sd-empty">אין SKU ברשימה' + (minQ ? ' בכמות ' + num(minQ) + ' ומעלה' : '') + '</div>' : '');
     }
     const note = tab === 'gone' ? 'נמכרו בתקופה, אבל לא ב' + mShort(D.to) + ' ואין להם מלאי בקומקס, או שהועברו לארכיון בקומקס (🗄) — כבר לא על המדף, ולכן לא נכנסים לדירוג.' :
       tab === 'vipOut' ? 'רבי מכר שהמלאי שלהם בקומקס 0 או פחות — כל יום בלי מלאי הוא מכירות שהולכות למתחרים (או שהמלאי בקומקס לא מעודכן).' : '';
-    return '<div class="sd-card wide" id="asList"><h3>📋 רשימת ה-SKU <small>' + (tab === 'cut' || tab === 'consider' || tab === 'protected' || tab === 'sim' ? 'מהנמכר פחות' : 'מהנמכר יותר') + '</small>' +
-      '<span style="flex:1"></span><input class="ff-search" id="asSearch" placeholder="חיפוש: שם, ברקוד או ספק" value="' + e(search) + '"></h3>' + tabs +
+    const ascT = tab === 'cut' || tab === 'consider' || tab === 'protected' || tab === 'sim';
+    const sortBar = tab === 'dead' ? '' : '<div class="ff-sort" id="asSort"><span>מיון:</span>' +
+      '<button data-s="sales"' + (LS.sort === 'sales' ? ' class="on"' : '') + '>💰 לפי סכום מכירות</button><button data-s="qty"' + (LS.sort === 'qty' ? ' class="on"' : '') + '>📦 לפי כמות</button>' +
+      '<label>כמות מינימלית <input type="number" min="0" step="1" id="asMinQ" value="' + e(LS.minQty) + '" placeholder="הכול"></label>' +
+      (LS.sort === 'qty' ? '<span class="ff-rule">מוצר שקיל — הכמות בק"ג</span>' : '') + '</div>';
+    return '<div class="sd-card wide" id="asList"><h3>📋 רשימת ה-SKU <small>' + (ascT ? 'מהנמכר פחות' : 'מהנמכר יותר') + (LS.sort === 'qty' ? ' — לפי כמות' : '') + '</small>' +
+      '<span style="flex:1"></span><input class="ff-search" id="asSearch" placeholder="חיפוש: שם, ברקוד או ספק" value="' + e(search) + '"></h3>' + tabs + sortBar +
       (note ? '<div class="ff-rule" style="margin-bottom:6px">' + note + '</div>' : '') + '<div class="sd-scroll">' + body + '</div></div>';
   }
 
@@ -416,6 +481,8 @@
     $('asTabs').addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b) { tab = b.dataset.t; limit = 200; rerenderList(); } });
     $('asSearch').addEventListener('input', (ev) => { search = ev.target.value; limit = 200; rerenderList(); });
     if ($('asMore')) $('asMore').addEventListener('click', () => { limit += 200; rerenderList(); });
+    if ($('asSort')) $('asSort').addEventListener('click', (ev) => { const b = ev.target.closest('button[data-s]'); if (b && b.dataset.s !== LS.sort) { LS.sort = b.dataset.s; limit = 200; rerenderList(); } });
+    if ($('asMinQ')) $('asMinQ').addEventListener('change', (ev) => { const v = Number(ev.target.value); LS.minQty = v > 0 ? String(v) : ''; limit = 200; rerenderList(); });
   }
   function wireSim() {
     $('asSimR').addEventListener('input', (ev) => { $('asSimPct').textContent = ev.target.value; });
@@ -428,6 +495,7 @@
     if (t === 'rules') return scroll('asRules');
     if (t === 'deps') return scroll(P.dep ? 'asList' : 'asDeps');
     if (t === 'simCard') return scroll('asSim');
+    if (t === 'top') return scroll('asTop');
     if (t.startsWith('dep:')) { P.dep = t.slice(4); return load(); }
     tab = t; limit = 200; rerenderList(); scroll('asList');
   }
@@ -437,7 +505,8 @@
     $('asTo').addEventListener('change', (ev) => { P.to = ev.target.value; if (P.from > P.to) P.from = P.to; load(); });
     $('asDep').addEventListener('change', (ev) => { P.dep = ev.target.value; load(); });
     $('asBody').querySelectorAll('[data-go]').forEach((el) => { if (!el.closest('#asSim')) el.addEventListener('click', () => goTo(el.dataset.go)); });
-    $('asBody').querySelectorAll('[data-dep]').forEach((el) => el.addEventListener('click', () => { P.dep = el.dataset.dep; load(); }));
+    $('asBody').querySelectorAll('tr[data-dep]').forEach((el) => el.addEventListener('click', () => { P.dep = el.dataset.dep; load(); }));
+    wireTop();
     wireSim();
     wireList();
   }
@@ -518,6 +587,14 @@
     const cols = [16, 34, 16, 20, 14, 18, 10, 12, 11, 11, 10, 9];
     const asc = (xs) => xs.slice().sort((a, b) => a.sales - b.sales);
     X.utils.book_append_sheet(wb, sheetOf(X, itemRows(w.items), cols), 'כל ה-SKU');
+    { // 🏆 the top N per department (07/12/2026) — as shown on the screen (by sales or by quantity)
+      const rows = [[{ v: TOP.n + ' המובילים בכל מחלקה — לפי ' + (TOP.by === 'qty' ? 'כמות' : 'סכום מכירות'), f: { bold: true, sz: 14, color: { rgb: '0B1530' } } }], [],
+        ['מחלקה', 'מקום', 'ברקוד', 'SKU', 'כמות', 'יחידה', 'סכום מכירות', '% מהמחלקה', 'דירוג'].map(H)];
+      topLists().forEach((d) => d.top.forEach((x, k) => { const g = GK[x.g];
+        rows.push([T(d.name), N(k + 1, FMT.n0), T(x.barcode), T(x.name), N(x.qty, FMT.n1), T(x.weighed ? 'ק"ג' : 'יח\''), N(x.sales, FMT.money), N(d.sales ? x.sales / d.sales : null, FMT.pct),
+          g ? T(g.short, { fill: { fgColor: { rgb: hex(g.bg) } }, font: font({ bold: true, color: { rgb: hex(g.c) } }) }) : T('')]); }));
+      X.utils.book_append_sheet(wb, sheetOf(X, rows, [18, 7, 16, 34, 10, 7, 13, 11, 14]), 'מובילים לפי מחלקה');
+    }
     G.forEach((g) => X.utils.book_append_sheet(wb, sheetOf(X, itemRows(w.items.filter((x) => x.g === g.k)), cols), g.short));
     X.utils.book_append_sheet(wb, sheetOf(X, itemRows(asc(w.cut)), cols), 'לצמצום מיידי');
     X.utils.book_append_sheet(wb, sheetOf(X, itemRows(asc(w.consider)), cols), 'לשיקול');

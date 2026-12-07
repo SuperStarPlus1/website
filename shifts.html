@@ -1203,6 +1203,9 @@ const DEPT_COLORS = ['#2563eb','#0d9488','#7c3aed','#b45309','#0891b2','#16a34a'
 const UNAVAIL = 'אי-זמינות';   // בגיליון המשמרות: מחלקה="אי-זמינות", התחלה="בוקר"/"ערב"
 // חלקי היום (בוקר/ערב או מה שהחברה הגדירה) — SC ב-shift-config.js
 const ROLE_ADMIN = 'אדמין';
+// 07/12/2026: בקרה — every branch; reports + live attendance + the schedule to view, stock counts / orders / receiving /
+// invoices to work in; never employees, recruitment, payslips, forms or hours (server: _shared/control-role.ts; menus: control-role.js)
+const ROLE_CONTROL = 'בקרה';
 const PDFJS_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
 const PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 const PDFLIB_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js';
@@ -1391,7 +1394,7 @@ function applyEmpMgrRole_(r, username, pw){
   if(!r.mgrRole){ state.mgr = null; return; }
   state.mgr = { name: username, pw, role: r.mgrRole, branch: r.mgrBranch||'' };
   state.branches = r.mgrBranches || [];
-  if(state.mgr.role===ROLE_ADMIN && !state.branch) state.branch = state.branches[0]||'';
+  if(allBranches() && !state.branch) state.branch = state.branches[0]||'';
 }
 function mgrAuth(){ return state.mgr ? { mname: state.mgr.name, password: state.mgr.pw } : {}; }
 function authed(){ return !!(state.mgr || state.emp); }
@@ -1602,9 +1605,13 @@ function shiftsOf(emp, dept, dateIso){
   return state.shifts.filter(s=>s.employee===emp && s.dept===dept && s.date===dateIso);
 }
 function isMgr(){ return !!state.mgr; }
-/** הסניף שדרכו יש להציג/לסנן נתונים כרגע: מנהל משמרת — תמיד שלו; אדמין — הסניף שבחר ('' = הכל) */
+/** בקרה (07/12/2026): sees every branch, changes nothing on the board */
+function isControl(){ return isMgr() && state.mgr.role===ROLE_CONTROL; }
+function allBranches(){ return isMgr() && (state.mgr.role===ROLE_ADMIN || state.mgr.role===ROLE_CONTROL); }
+function canEditBoard(){ return isMgr() && !isControl(); }
+/** הסניף שדרכו יש להציג/לסנן נתונים כרגע: מנהל משמרת — תמיד שלו; אדמין / בקרה — הסניף שבחר ('' = הכל) */
 function effectiveBranch(){
-  if(isMgr() && state.mgr.role!==ROLE_ADMIN) return state.mgr.branch||'';
+  if(isMgr() && !allBranches()) return state.mgr.branch||'';
   return state.branch||'';
 }
 function isAdmin(){ return isMgr() && state.mgr.role===ROLE_ADMIN; }
@@ -1676,7 +1683,7 @@ function render(){
         // משמרות במחלקות אחרות — מוצגות באפור עם שם המחלקה, בכל שורה של העובד
         const foreign = state.shifts.filter(s=>s.employee===name && s.date===di && s.dept!==dept && s.dept!==UNAVAIL);
 
-        const drag = isMgr() ? 'draggable="true"' : '';
+        const drag = canEditBoard() ? 'draggable="true"' : '';
         let chips = own.map(s=>`<span class="chip" ${drag} data-sid="${s._id}">${esc(s.start)} – ${esc(s.end)}<small>${fmtMin(shiftMin(s))} ש'</small></span>`).join('');
         chips += foreign.map(s=>`<span class="chip foreign" ${drag} data-sid="${s._id}">${esc(s.start)} – ${esc(s.end)}<small>${esc(s.dept)}</small></span>`).join('');
 
@@ -1698,7 +1705,7 @@ function render(){
             : `<span class="chip off">🖐 אילוץ ${lbl}</span>`;
         });
 
-        const canEdit = isMgr() && !isInactive(name);
+        const canEdit = canEditBoard() && !isInactive(name);
         cells += `<td class="cell ${iso(d)===todayIso?'today':''} ${canEdit?'clickable':''}"
           data-emp="${esc(name)}" data-dept="${esc(dept)}" data-date="${di}">
           ${chips || (canEdit?'<span class="addhint">+</span>':'')}</td>`;
@@ -1712,7 +1719,7 @@ function render(){
       html += '</tr>';
     }
     html += '</tbody></table></div>';
-    if(isMgr() && !state.filterEmp) html += `<button class="addrow" data-dept="${esc(dept)}">+ הוספת עובד למחלקה</button>`;
+    if(canEditBoard() && !state.filterEmp) html += `<button class="addrow" data-dept="${esc(dept)}">+ הוספת עובד למחלקה</button>`;
     sec.innerHTML = html;
     board.appendChild(sec);
   });
@@ -1733,7 +1740,7 @@ function render(){
     board.innerHTML = '<div class="loading">אין נתונים להצגה.</div>';
   }
 
-  if(isMgr()){
+  if(canEditBoard()){
     board.querySelectorAll('td.cell').forEach(td=>{
       td.addEventListener('click',()=>openShiftEditor(td.dataset));
       td.addEventListener('dragover',e=>{ e.preventDefault(); td.classList.add('dropover'); });
@@ -1755,7 +1762,7 @@ function render(){
 
 function renderBranchSel(){
   const bs = document.getElementById('branchSel');
-  if(!isAdmin() || !(state.branches||[]).length){ bs.classList.add('hidden'); return; }
+  if(!allBranches() || !(state.branches||[]).length){ bs.classList.add('hidden'); return; }
   bs.classList.remove('hidden');
   bs.innerHTML = state.branches.map(b=>`<option value="${esc(b)}" ${b===state.branch?'selected':''}>${esc(b)}</option>`).join('');
 }
@@ -2362,18 +2369,20 @@ function mgrRowEl(m){
     <input type="text" class="i-pw" value="" data-orig="${esc(m.password||'')}" placeholder="${m.password?'•••• (השאר ריק לשמירה)':'קבע סיסמה'}">
     <select class="i-role">
       <option ${m.role===ROLE_ADMIN?'selected':''}>${ROLE_ADMIN}</option>
-      <option ${m.role!==ROLE_ADMIN?'selected':''}>מנהל משמרת</option>
+      <option ${m.role!==ROLE_ADMIN&&m.role!==ROLE_CONTROL?'selected':''}>מנהל משמרת</option>
+      <option ${m.role===ROLE_CONTROL?'selected':''} title="כל הסניפים: דוחות, ספירות מלאי, הזמנות, קבלת סחורה, חשבוניות, נוכחות בזמן אמת וסידור (צפייה) — בלי עובדים, גיוס, תלושים, טפסים ושעות">${ROLE_CONTROL}</option>
     </select>
-    <select class="i-branch" title="סניף (מנהל משמרת בלבד)" style="${m.role===ROLE_ADMIN?'display:none':''}">${branchOpts}</select>
+    <select class="i-branch" title="סניף (מנהל משמרת בלבד)" style="${m.role===ROLE_ADMIN||m.role===ROLE_CONTROL?'display:none':''}">${branchOpts}</select>
     <input type="text" class="i-memail" value="${esc(m.email||'')}" placeholder="אימייל להתראות" dir="ltr">
     <input type="text" class="i-empno" value="${esc(m.empNo||'')}" placeholder="מספר עובד (זיהוי אוטומטי בכניסה)" dir="ltr">
     <button class="del" title="הסרה">✕</button>
     <button type="button" class="bell" title="הגדרת התראות">🔔</button>
-    <label class="i-rc" title="גישה למודול גיוס העובדים — לאדמין תמיד" style="grid-column:1/-1;display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;${m.role===ROLE_ADMIN?'display:none':''}"><input type="checkbox" class="i-recruit" style="width:auto" ${m.recruit?'checked':''}>🧲 גישה למודול גיוס עובדים</label>
-    <div class="i-hr" title="כרטיס עובד מלא — לאדמין תמיד" style="grid-column:1/-1;font-size:13px;${m.role===ROLE_ADMIN?'display:none':''}">
+    <label class="i-rc" title="גישה למודול גיוס העובדים — לאדמין תמיד" style="grid-column:1/-1;display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;${m.role===ROLE_ADMIN||m.role===ROLE_CONTROL?'display:none':''}"><input type="checkbox" class="i-recruit" style="width:auto" ${m.recruit?'checked':''}>🧲 גישה למודול גיוס עובדים</label>
+    <div class="i-hr" title="כרטיס עובד מלא — לאדמין תמיד" style="grid-column:1/-1;font-size:13px;${m.role===ROLE_ADMIN||m.role===ROLE_CONTROL?'display:none':''}">
       <b>🗂 כרטיס עובד מלא</b> <span style="color:var(--muted)">— לכל העובדים בכל הסניפים:</span>
       <div style="display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:3px">${MGR_HR_PARTS.map(([k,l])=>`<label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" class="i-hrp" data-k="${k}" style="width:auto" ${(m.hr||[]).includes(k)?'checked':''}>${l}</label>`).join('')}</div>
     </div>
+    <div class="i-ctl" style="grid-column:1/-1;font-size:12.5px;color:var(--muted);line-height:1.5;${m.role===ROLE_CONTROL?'':'display:none'}">🔍 <b>בקרה</b> — כל הסניפים: דוחות (צפייה), ספירות מלאי, הזמנות, קבלת סחורה וחשבוניות (עבודה מלאה), נוכחות בזמן אמת וסידור עבודה (צפייה). בלי עובדים, גיוס, תלושי שכר, טפסים ודוחות שעות.</div>
     <div class="mgr-prefs-panel hidden">
       <div class="mgr-pref-row head"><div class="lbl">סוג התראה</div><div class="cb">מייל</div><div class="cb">Push</div></div>
       ${MGR_ALERT_TYPES.map(([key,label])=>{
@@ -2388,9 +2397,11 @@ function mgrRowEl(m){
     </div>`;
   div.querySelector('.del').addEventListener('click',()=>div.remove());
   div.querySelector('.i-role').addEventListener('change',e=>{
-    div.querySelector('.i-branch').style.display = e.target.value===ROLE_ADMIN ? 'none' : '';
-    div.querySelector('.i-rc').style.display = e.target.value===ROLE_ADMIN ? 'none' : 'flex';   // an admin always has the recruitment
-    div.querySelector('.i-hr').style.display = e.target.value===ROLE_ADMIN ? 'none' : '';      // … and the full employee card
+    const shift = e.target.value!==ROLE_ADMIN && e.target.value!==ROLE_CONTROL;   // בקרה: every branch, never recruitment / the card
+    div.querySelector('.i-branch').style.display = shift ? '' : 'none';
+    div.querySelector('.i-rc').style.display = shift ? 'flex' : 'none';   // an admin always has the recruitment
+    div.querySelector('.i-hr').style.display = shift ? '' : 'none';      // … and the full employee card
+    const note = div.querySelector('.i-ctl'); if(note) note.style.display = e.target.value===ROLE_CONTROL ? '' : 'none';
   });
   div.querySelector('.bell').addEventListener('click',(e)=>{
     e.preventDefault();
@@ -2425,7 +2436,7 @@ document.getElementById('mgrsOk').addEventListener('click',async ()=>{
   if(!list.some(m=>m.role===ROLE_ADMIN)){
     document.getElementById('mgrErr').textContent='חייב להישאר לפחות אדמין אחד'; return;
   }
-  if(list.some(m=>m.role!==ROLE_ADMIN && !m.branch)){
+  if(list.some(m=>m.role!==ROLE_ADMIN && m.role!==ROLE_CONTROL && !m.branch)){
     document.getElementById('mgrErr').textContent='יש לבחור סניף לכל מנהל משמרת'; return;
   }
   try{
@@ -2436,8 +2447,8 @@ document.getElementById('mgrsOk').addEventListener('click',async ()=>{
     // מנהל "טהור" בלי חשבון עובד ממשיך להיות מזוהה לפי שם, כמו קודם.
     const myEmpNo = state.emp ? (empByName(state.emp.name)||{}).empNo : null;
     const me = myEmpNo ? list.find(m=>m.empNo===myEmpNo) : list.find(m=>m.name===state.mgr.name);
-    if(me && !state.emp){ state.mgr.role = me.role; state.mgr.branch = me.role===ROLE_ADMIN?'':me.branch; }   // the session stays valid; no password on the device
-    else if(me && state.emp){ state.mgr.role = me.role; state.mgr.branch = me.role===ROLE_ADMIN?'':me.branch; }
+    if(me && !state.emp){ state.mgr.role = me.role; state.mgr.branch = me.role===ROLE_ADMIN||me.role===ROLE_CONTROL?'':me.branch; }   // the session stays valid; no password on the device
+    else if(me && state.emp){ state.mgr.role = me.role; state.mgr.branch = me.role===ROLE_ADMIN||me.role===ROLE_CONTROL?'':me.branch; }
     hide('mgrsOverlay');
     toast('המנהלים נשמרו ✓','ok');
   }catch(e){ document.getElementById('mgrErr').textContent = e.message; }
@@ -5969,7 +5980,7 @@ async function doLogin(){
     if(r.ok && r.role){
       state.mgr = { name:r.name||username, pw: r.token||pw, role:r.role, branch:r.branch||'' };
       state.branches = r.branches || [];
-      if(state.mgr.role===ROLE_ADMIN && !state.branch) state.branch = state.branches[0]||'';
+      if(allBranches() && !state.branch) state.branch = state.branches[0]||'';
       store.set({ kind:'mgr', name:state.mgr.name, pw: state.mgr.pw });
       hide('loginOverlay'); setAuthUI(); load();
       toast('שלום '+state.mgr.name+' · '+state.mgr.role,'ok');
@@ -6104,7 +6115,7 @@ function setAuthUI(){
   if(m){
     document.getElementById('mgrName').textContent = state.emp ? state.emp.name : state.mgr.name;
     document.getElementById('mgrRole').textContent = state.mgr.role;
-    document.getElementById('mgrBranchChip').textContent = state.mgr.role===ROLE_ADMIN ? 'כל הסניפים' : (state.mgr.branch||'');
+    document.getElementById('mgrBranchChip').textContent = allBranches() ? 'כל הסניפים' : (state.mgr.branch||'');
     const admin = state.mgr.role===ROLE_ADMIN;
     document.getElementById('mgrsBtn').classList.toggle('hidden', !admin);
     document.getElementById('logBtn').classList.toggle('hidden', !admin);
@@ -6112,6 +6123,7 @@ function setAuthUI(){
     document.getElementById('f101AdminBtn').classList.toggle('hidden', !admin);
   }
   if(state.emp) document.getElementById('viewerName').textContent = state.emp.name;
+  document.body.classList.toggle('role-control', isControl());   // control-role.js hides what בקרה may not open
 }
 
 /* ============ שמירה ============ */
@@ -6544,7 +6556,7 @@ document.getElementById('lgKioskLink').addEventListener('click', ()=>{
       state.mgr = { name:r.name||auth.name, pw:r.token||auth.pw, role:r.role, branch:r.branch||'' };
       if(r.token && r.token!==auth.pw) store.set({ kind:'mgr', name:state.mgr.name, pw:r.token });   // an old saved password becomes a session
       state.branches = r.branches || [];
-      if(state.mgr.role===ROLE_ADMIN && !state.branch) state.branch = state.branches[0]||'';
+      if(allBranches() && !state.branch) state.branch = state.branches[0]||'';
     }
     else store.clear();
   } else if(auth && auth.kind==='emp' && auth.username){
@@ -6605,6 +6617,7 @@ document.getElementById('lgKioskLink').addEventListener('click', ()=>{
 <script src="publish.js"></script>
 <script src="clock.js"></script>
 <script src="mfa.js"></script>
+<script src="control-role.js"></script>
 <script src="menus.js"></script>
 <script src="version.js"></script>
 <script src="about.js"></script>

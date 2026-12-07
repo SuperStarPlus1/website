@@ -9,7 +9,7 @@
   const $ = (id) => document.getElementById(id);
   const e = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const appState = () => (typeof state !== 'undefined' ? state : null);
-  const isAdmin = () => !!(appState() && appState().mgr && appState().mgr.role === 'אדמין');
+  const isAdmin = () => !!(appState() && appState().mgr && ['אדמין', 'בקרה'].includes(appState().mgr.role));   // בקרה (07/12/2026): view — control-role.js
   const mAuth = () => (typeof mgrAuth === 'function' ? mgrAuth() : {});
   const CHART_URL = 'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js';
   const COLORS = ['#6366f1', '#f59e0b', '#10b981', '#ef4444', '#06b6d4', '#ec4899', '#8b5cf6', '#84cc16', '#f97316', '#14b8a6', '#64748b'];
