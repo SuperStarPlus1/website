@@ -38,6 +38,14 @@
   // the type per kind (mm): name, the big number, the lines
   const TYPE = { third: { nm: 11, big: 36, ln: 4.9 }, half: { nm: 14, big: 46, ln: 4.9 }, full: { nm: 20, big: 62, ln: 5.2 } };
 
+  // 08/12/2026 (the owner: "the product's photo inside the sign — print with or without, as I decide"): one switch for
+  // the page, kept on this device (signImg). The photo is the site's (img.js prodImg: Supabase products/<barcode>.webp);
+  // a promotion tries its barcodes in turn; an item with no photo prints without one.
+  let withPic = store.get('signImg') === '1';
+  const MISS = new Set();   // barcodes with no photo (found on loading)
+  const picUrl = (bc) => (typeof prodImg === 'function' ? prodImg(bc) : 'https://otjhhljgdevazanrretx.supabase.co/storage/v1/object/public/products/' + encodeURIComponent(String(bc).trim()) + '.webp');
+  const picOf = (s) => (s && Array.isArray(s.pics) ? s.pics.find((b) => b && !MISS.has(nb(b))) : '') || '';
+  window.sgPicMiss = (el) => { MISS.add(nb(el.dataset.bc)); refreshPaper(); picNote(); };
   let kind = store.get('signPaper') || 'third';
   if (!PAPERS[kind]) kind = 'third';
   let slots = [], sel = 0, data = null, dataP = null, camOn = false;
@@ -94,10 +102,11 @@
     String(o.PromoNote || '').split('|').map((x) => x.trim()).filter((x) => x && !/9{4,}/.test(x)).forEach((x) => lines.push(x));
     if (o.Valid) lines.push(o.ValidFrom ? 'בתוקף: ' + o.ValidFrom + ' – ' + o.Valid : 'בתוקף עד: ' + o.Valid);
     lines.push('לחברי מועדון ומצטרפים חדשים');
-    return { bc: String(bc), promo: true, future: !!o._future, from: o.ValidFrom || '', name, qty, unit, price: money(price), per: '', lines: lines.join('\n') };
+    const pics = [...new Set([String(bc), String(o.Barcode || '')].concat(o._bcs.map(String)).filter(Boolean))];
+    return { pics, bc: String(bc), promo: true, future: !!o._future, from: o.ValidFrom || '', name, qty, unit, price: money(price), per: '', lines: lines.join('\n') };
   }
   function fromProduct(p) {
-    return { bc: p.Barcode, promo: false, name: p.Name, qty: '', unit: '', price: money(p.Price), per: String(p.Barcode).length <= 6 ? 'לק"ג' : '', lines: codesLine([p.Barcode]) };
+    return { pics: [String(p.Barcode)], bc: p.Barcode, promo: false, name: p.Name, qty: '', unit: '', price: money(p.Price), per: String(p.Barcode).length <= 6 ? 'לק"ג' : '', lines: codesLine([p.Barcode]) };
   }
 
   /* ---------- one sign, in mm (the same HTML on the screen and on paper) ---------- */
@@ -108,7 +117,10 @@
     const nm = k === 'full' ? (L > 24 ? 12 : L > 16 ? 15 : T.nm) : k === 'half' ? (L > 34 ? 9 : L > 24 ? 11 : T.nm) : (L > 36 ? 7.5 : L > 28 ? 9 : T.nm);
     const [sh, ag] = String(s.price || '0.00').split('.');
     const digits = sh.length + (s.qty ? String(s.qty).length : 0);
-    const big = T.big * (digits >= 5 ? 0.62 : digits >= 4 ? 0.74 : digits >= 3 ? 0.86 : 1);
+    let big = T.big * (digits >= 5 ? 0.62 : digits >= 4 ? 0.74 : digits >= 3 ? 0.86 : 1);
+    // a quantity deal with a photo on a third / a half: the price a little smaller, so the details keep their room
+    const pb = withPic ? picOf(s) : '';
+    if (pb && s.qty && k !== 'full') big *= 0.82;
     const num = '<span style="direction:ltr;display:inline-flex;align-items:flex-start;font-size:' + big + 'mm;line-height:.8;letter-spacing:-.03em">' + e(sh) +
       (ag && ag !== '00' ? '<span style="font-size:' + (big * .31) + 'mm;line-height:1;border-bottom:' + (big * .028) + 'mm solid currentColor;margin-left:1mm;letter-spacing:0">' + e(ag) + '</span>' : '') + '</span>';
     const shek = '<span style="font-size:' + (big * .17) + 'mm;align-self:flex-end;margin:0 1.5mm 0 0;line-height:1;white-space:nowrap">₪' + (s.per ? ' ' + e(s.per) : '') + '</span>';
@@ -118,11 +130,17 @@
       : num + shek;
     const lines = String(s.lines || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => '<div style="white-space:nowrap">' + e(l) + '</div>').join('');
     const full = k === 'full';
+    // the photo (when the switch is on and the item has one): right of the details (a third / a half), right of the price (a whole page)
+    const pz = k === 'full' ? 60 : k === 'half' ? (s.qty ? 42 : 54) : (s.qty ? 28 : 32);
+    const pic = pb ? '<img class="sg-pic" crossorigin="anonymous" data-bc="' + e(pb) + '" src="' + e(picUrl(pb)) + '" onerror="sgPicMiss(this)" alt="" style="width:' + pz + 'mm;height:' + pz + 'mm;object-fit:contain;display:block' +
+      (full ? '' : ';grid-column:1;grid-row:2;align-self:center') + '">' : '';
+    const ln = pb && !full ? T.ln * (s.qty ? 0.8 : 0.9) : T.ln;   // the photo takes room from the details
+    const priceDiv = '<div style="' + (full ? (pb ? '' : 'grid-column:1;grid-row:2;justify-self:center') : 'grid-column:' + (pb ? 3 : 2) + ';grid-row:2;margin-left:' + (pb ? 3 : 6) + 'mm') + ';align-self:center;display:flex;align-items:flex-end;font-weight:800">' + price + '</div>';
     return '<div class="sg-sign" style="position:absolute;left:' + x + 'mm;top:' + y + 'mm;width:' + w + 'mm;height:' + h + 'mm;color:#1f2937;font-family:Heebo,Arial,sans-serif;direction:rtl;display:grid;' +
-      (full ? 'grid-template-columns:1fr;grid-template-rows:auto 1fr auto' : 'grid-template-columns:1fr auto;grid-template-rows:auto 1fr') + ';padding:3mm 6mm;box-sizing:border-box;overflow:hidden">' +
+      (full ? 'grid-template-columns:1fr;grid-template-rows:auto 1fr auto' : 'grid-template-columns:' + (pb ? 'auto minmax(0,1fr) auto' : '1fr auto') + ';grid-template-rows:auto 1fr') + ';padding:3mm 6mm;box-sizing:border-box;overflow:hidden">' +
       '<div style="grid-column:1/-1;text-align:center;font-weight:800;font-size:' + nm + 'mm;line-height:1.1;margin-top:' + (full ? 10 : k === 'half' ? 8 : 3) + 'mm">' + e(name) + '</div>' +
-      '<div style="' + (full ? 'grid-column:1;grid-row:2;justify-self:center' : 'grid-column:2;grid-row:2;margin-left:6mm') + ';align-self:center;display:flex;align-items:flex-end;font-weight:800">' + price + '</div>' +
-      '<div style="' + (full ? 'grid-column:1;grid-row:3;padding:0 8mm 8mm 0' : 'grid-column:1;grid-row:2;padding-right:6mm') + ';align-self:center;font-size:' + T.ln + 'mm;line-height:1.4">' + lines + '</div></div>';
+      (full && pb ? '<div style="grid-column:1;grid-row:2;align-self:center;display:flex;align-items:center;justify-content:center;gap:8mm">' + pic + priceDiv + '</div>' : pic + priceDiv) +
+      '<div style="' + (full ? 'grid-column:1;grid-row:3;padding:0 8mm 8mm 0' : 'grid-column:' + (pb ? 2 : 1) + ';grid-row:2;padding-right:' + (pb ? 4 : 6) + 'mm') + ';align-self:center;font-size:' + ln + 'mm;line-height:1.4;overflow:hidden">' + lines + '</div></div>';
   }
   // the whole A4: the signs (or, for the test page, the frames' outlines), moved and sized by the calibration
   function pageHtml(k, list, c, test) {
@@ -197,6 +215,7 @@
     $('sgBody').innerHTML =
       '<div><div class="sg-card"><div class="sg-kinds">' + Object.keys(PAPERS).map((k) => '<button data-k="' + k + '" class="' + (k === kind ? 'on' : '') + '">' + PAPERS[k].icon + ' ' + PAPERS[k].name +
         '<small>' + (PAPERS[k].n === 1 ? 'שלט אחד' : PAPERS[k].n + ' שלטים בדף') + '</small></button>').join('') + '</div>' +
+      '<div class="sg-kinds" style="grid-template-columns:1fr 1fr;margin-top:8px"><button data-pic="1" class="' + (withPic ? 'on' : '') + '">🖼️ עם תמונת מוצר</button><button data-pic="0" class="' + (withPic ? '' : 'on') + '">🔤 בלי תמונה</button></div>' +
       '<div class="sg-paper" id="sgPaper" style="margin-top:12px;background-image:url(' + P.img + ')"><div class="sg-scale" id="sgScale">' + pageHtml(kind, slots, { dx: 0, dy: 0, sc: 100 }) + '</div>' +
       P.slots.map((b, i) => '<div class="sg-hit' + (i === sel ? ' on' : '') + '" data-i="' + i + '" style="left:' + (b[0] / 2.1) + '%;top:' + (b[1] / 2.97) + '%;width:' + (b[2] / 2.1) + '%;height:' + (b[3] / 2.97) + '%">' +
         (P.n > 1 ? '<span class="tag">' + (i + 1) + '</span>' : '') + (slots[i] ? '' : '<div class="empty">לחצו כאן ואז סרקו פריט</div>') + '</div>').join('') + '</div>' +
@@ -205,6 +224,7 @@
       '<div class="sg-mut" style="margin-top:8px">בהדפסה: נייר A4 במגש ההזנה הידנית, צד מודפס כמו בכיול. מסגרת ריקה לא מודפסת.</div></div></div>' +
       '<div class="sg-card" id="sgEdit"></div>';
     $('sgBody').querySelectorAll('[data-k]').forEach((b) => b.addEventListener('click', () => setKind(b.dataset.k)));
+    $('sgBody').querySelectorAll('[data-pic]').forEach((b) => b.addEventListener('click', () => { withPic = b.dataset.pic === '1'; store.set('signImg', withPic ? '1' : '0'); draw(); }));
     $('sgBody').querySelectorAll('.sg-hit').forEach((h) => h.addEventListener('click', () => { sel = Number(h.dataset.i); draw(); }));
     $('sgPrintBtn').addEventListener('click', () => print(false));
     if ($('sgFill')) $('sgFill').addEventListener('click', () => { const s = slots[sel]; slots = slots.map(() => Object.assign({}, s)); draw(); say('אותו שלט בכל ' + P.n + ' המסגרות ✓', 'ok'); });
@@ -227,7 +247,7 @@
       (s ? '<span class="sg-badge ' + (s.future ? 'p">🕒 מבצע עתידי — מתחיל ' + e(String(s.from).slice(0, 5)) : s.promo ? 'p">מבצע' : 'r">מחיר רגיל') + '</span>' : '') + '</div>' +
       '<form id="sgFind" class="sg-row" style="margin-top:10px" autocomplete="off"><input class="sg-in" id="sgBc" inputmode="numeric" enterkeyhint="search" dir="auto" style="text-align:right" placeholder="ברקוד, 6 ספרות אחרונות או שם">' +
       '<button type="submit" class="sg-btn">🔎</button><button type="button" class="sg-btn" id="sgAbc" title="חיפוש לפי שם — מקלדת אותיות">אבג</button><button type="button" class="sg-btn sg-pri" id="sgCam">📷 סריקה</button></form>' +
-      '<div id="sgCamBox"></div><div id="sgRes"></div>';
+      '<div id="sgCamBox"></div><div id="sgRes"></div><div id="sgPicNote"></div>';
     if (s) {
       h += '<label class="sg-lbl">שם</label><input class="sg-in" data-f="name" value="' + e(s.name) + '">' +
         '<div class="sg-row" style="margin-top:2px"><div style="flex:1"><label class="sg-lbl">כמות (במבצע "2 ב…")</label><input class="sg-in" data-f="qty" inputmode="decimal" value="' + e(s.qty) + '" placeholder="—"></div>' +
@@ -242,6 +262,7 @@
       h += '<div class="sg-mut" style="margin-top:12px">סרקו את הברקוד של הפריט במצלמה, או הקלידו אותו (אפשר 6 ספרות אחרונות). פריט במבצע מקבל את פרטי המבצע; פריט בלי מבצע — שם, מחיר וקוד.</div>';
     }
     $('sgEdit').innerHTML = h;
+    picNote();
     $('sgFind').addEventListener('submit', (ev) => { ev.preventDefault(); const v = $('sgBc').value.trim(); if (v) find(v, false); });
     $('sgCam').addEventListener('click', () => (camOn ? camStop() : camStart()));
     $('sgAbc').addEventListener('click', () => { const i = $('sgBc'), t = i.inputMode !== 'text'; i.inputMode = t ? 'text' : 'numeric'; i.placeholder = t ? 'שם הפריט — למשל עגבניה' : 'ברקוד, 6 ספרות אחרונות או שם'; $('sgAbc').textContent = t ? '123' : 'אבג'; i.blur(); setTimeout(() => i.focus(), 50); });
@@ -256,6 +277,12 @@
     if ($('sgNext')) $('sgNext').addEventListener('click', () => { sel++; draw(); });
   }
 
+  // the switch is on but the selected item has no photo on the site → it prints without one, and says so
+  function picNote() {
+    const n = $('sgPicNote'); if (!n) return;
+    const s = slots[sel];
+    n.innerHTML = withPic && s && !picOf(s) ? '<div class="sg-mut" style="margin-top:8px;color:#b45309;font-weight:700">🖼️ לפריט הזה אין תמונה באתר — השלט יודפס בלי תמונה</div>' : '';
+  }
   async function find(code, scanned) {
     const box = $('sgRes');
     const byName = !scanned && /[֐-׿A-Za-z]/.test(String(code));
@@ -446,6 +473,14 @@
       const g = cv.getContext('2d');
       g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
       const X = (x) => (x - pr.left) * K, Y = (y) => (y - pr.top) * K;
+      // the photos (loaded with CORS, so the page can still become a PDF), fitted inside their box like object-fit:contain
+      for (const im of page.querySelectorAll('img.sg-pic')) {
+        try { if (!im.complete || !im.naturalWidth) await im.decode(); } catch (_) {}
+        if (!im.naturalWidth) continue;
+        const b = im.getBoundingClientRect(), f = Math.min(b.width / im.naturalWidth, b.height / im.naturalHeight);
+        const dw = im.naturalWidth * f, dh = im.naturalHeight * f;
+        try { g.drawImage(im, X(b.left + (b.width - dw) / 2), Y(b.top + (b.height - dh) / 2), dw * K, dh * K); } catch (_) {}
+      }
       // lines: the agorot's underline (border-bottom), the test page's dashed frames and its marks
       for (const el of page.querySelectorAll('*')) {
         const cs = getComputedStyle(el), b = el.getBoundingClientRect();
