@@ -117,10 +117,7 @@
     const nm = k === 'full' ? (L > 24 ? 12 : L > 16 ? 15 : T.nm) : k === 'half' ? (L > 34 ? 9 : L > 24 ? 11 : T.nm) : (L > 36 ? 7.5 : L > 28 ? 9 : T.nm);
     const [sh, ag] = String(s.price || '0.00').split('.');
     const digits = sh.length + (s.qty ? String(s.qty).length : 0);
-    let big = T.big * (digits >= 5 ? 0.62 : digits >= 4 ? 0.74 : digits >= 3 ? 0.86 : 1);
-    // a quantity deal with a photo on a third / a half: the price a little smaller, so the details keep their room
-    const pb = withPic ? picOf(s) : '';
-    if (pb && s.qty && k !== 'full') big *= 0.82;
+    const big = T.big * (digits >= 5 ? 0.62 : digits >= 4 ? 0.74 : digits >= 3 ? 0.86 : 1);
     const num = '<span style="direction:ltr;display:inline-flex;align-items:flex-start;font-size:' + big + 'mm;line-height:.8;letter-spacing:-.03em">' + e(sh) +
       (ag && ag !== '00' ? '<span style="font-size:' + (big * .31) + 'mm;line-height:1;border-bottom:' + (big * .028) + 'mm solid currentColor;margin-left:1mm;letter-spacing:0">' + e(ag) + '</span>' : '') + '</span>';
     const shek = '<span style="font-size:' + (big * .17) + 'mm;align-self:flex-end;margin:0 1.5mm 0 0;line-height:1;white-space:nowrap">₪' + (s.per ? ' ' + e(s.per) : '') + '</span>';
@@ -130,17 +127,28 @@
       : num + shek;
     const lines = String(s.lines || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => '<div style="white-space:nowrap">' + e(l) + '</div>').join('');
     const full = k === 'full';
-    // the photo (when the switch is on and the item has one): right of the details (a third / a half), right of the price (a whole page)
-    const pz = k === 'full' ? 60 : k === 'half' ? (s.qty ? 42 : 54) : (s.qty ? 28 : 32);
-    const pic = pb ? '<img class="sg-pic" crossorigin="anonymous" data-bc="' + e(pb) + '" src="' + e(picUrl(pb)) + '" onerror="sgPicMiss(this)" alt="" style="width:' + pz + 'mm;height:' + pz + 'mm;object-fit:contain;display:block' +
-      (full ? '' : ';grid-column:1;grid-row:2;align-self:center') + '">' : '';
-    const ln = pb && !full ? T.ln * (s.qty ? 0.8 : 0.9) : T.ln;   // the photo takes room from the details
-    const priceDiv = '<div style="' + (full ? (pb ? '' : 'grid-column:1;grid-row:2;justify-self:center') : 'grid-column:' + (pb ? 3 : 2) + ';grid-row:2;margin-left:' + (pb ? 3 : 6) + 'mm') + ';align-self:center;display:flex;align-items:flex-end;font-weight:800">' + price + '</div>';
+    // the photo (when the switch is on and the item has one). 08/12/2026 (the owner: "the photo moves all the text,
+    // especially a quantity deal"): the text stays exactly where it is without a photo — the photo only fills the free
+    // room between the details and the price (a third / a half) or beside the details (a whole page), and shrinks to fit
+    const pb = withPic && !full ? picOf(s) : '', pz = full ? 50 : k === 'half' ? 54 : 34;
+    const pic = pb ? '<img class="sg-pic" crossorigin="anonymous" data-bc="' + e(pb) + '" src="' + e(picUrl(pb)) + '" onerror="sgPicMiss(this)" alt="" style="display:block;width:100%;max-width:' + pz + 'mm;height:' + pz + 'mm;max-height:100%;object-fit:contain">' : '';
+    // 08/12/2026 (the owner): a whole page (A4) is printed without the photo — only a third and a half have it
+    // a quantity deal on a third / a half ("1 ק"ג ב 3.90") leaves no room between the details and the price: there the
+    // photo sits in the top corner above the price, beside the name (as wide as the name leaves free)
+    const corner = pb && !full && !!s.qty, mid = pb && !full && !s.qty;
+    const cw = Math.max(0, Math.min(60, (w - 12) / 2 - L * nm * 0.3 - 4)), ch = k === 'half' ? 40 : 21;
+    const picBox = (st) => '<div style="' + st + ';min-width:0;min-height:0;display:flex;align-items:center;justify-content:center;padding:0 3mm">' + pic + '</div>';
+    const priceDiv = '<div style="' + (full ? 'grid-column:1;grid-row:2;justify-self:center' : 'grid-column:' + (mid ? 3 : 2) + ';grid-row:2;margin-left:6mm') + ';align-self:center;display:flex;align-items:flex-end;font-weight:800">' + price + '</div>';
+    const linesDiv = (st) => '<div style="' + st + ';align-self:center;font-size:' + T.ln + 'mm;line-height:1.4">' + lines + '</div>';
     return '<div class="sg-sign" style="position:absolute;left:' + x + 'mm;top:' + y + 'mm;width:' + w + 'mm;height:' + h + 'mm;color:#1f2937;font-family:Heebo,Arial,sans-serif;direction:rtl;display:grid;' +
-      (full ? 'grid-template-columns:1fr;grid-template-rows:auto 1fr auto' : 'grid-template-columns:' + (pb ? 'auto minmax(0,1fr) auto' : '1fr auto') + ';grid-template-rows:auto 1fr') + ';padding:3mm 6mm;box-sizing:border-box;overflow:hidden">' +
+      (full ? 'grid-template-columns:1fr;grid-template-rows:auto 1fr auto' : 'grid-template-columns:' + (mid ? 'auto minmax(0,1fr) auto' : '1fr auto') + ';grid-template-rows:auto ' + (mid ? 'minmax(0,1fr)' : '1fr')) + ';padding:3mm 6mm;box-sizing:border-box;overflow:hidden">' +
       '<div style="grid-column:1/-1;text-align:center;font-weight:800;font-size:' + nm + 'mm;line-height:1.1;margin-top:' + (full ? 10 : k === 'half' ? 8 : 3) + 'mm">' + e(name) + '</div>' +
-      (full && pb ? '<div style="grid-column:1;grid-row:2;align-self:center;display:flex;align-items:center;justify-content:center;gap:8mm">' + pic + priceDiv + '</div>' : pic + priceDiv) +
-      '<div style="' + (full ? 'grid-column:1;grid-row:3;padding:0 8mm 8mm 0' : 'grid-column:' + (pb ? 2 : 1) + ';grid-row:2;padding-right:' + (pb ? 4 : 6) + 'mm') + ';align-self:center;font-size:' + ln + 'mm;line-height:1.4;overflow:hidden">' + lines + '</div></div>';
+      priceDiv +
+      (full
+        ? linesDiv('grid-column:1;grid-row:3;padding:0 8mm 8mm 0') + (pb ? picBox('position:absolute;left:8mm;bottom:8mm;width:80mm;height:' + pz + 'mm') : '')
+        : linesDiv('grid-column:1;grid-row:2;padding-right:6mm') + (mid ? picBox('grid-column:2;grid-row:2;align-self:stretch') : '') +
+          (corner && cw >= 12 ? picBox('position:absolute;left:6mm;top:3mm;width:' + cw + 'mm;height:' + ch + 'mm') : '')) +
+      '</div>';
   }
   // the whole A4: the signs (or, for the test page, the frames' outlines), moved and sized by the calibration
   function pageHtml(k, list, c, test) {
@@ -215,7 +223,8 @@
     $('sgBody').innerHTML =
       '<div><div class="sg-card"><div class="sg-kinds">' + Object.keys(PAPERS).map((k) => '<button data-k="' + k + '" class="' + (k === kind ? 'on' : '') + '">' + PAPERS[k].icon + ' ' + PAPERS[k].name +
         '<small>' + (PAPERS[k].n === 1 ? 'שלט אחד' : PAPERS[k].n + ' שלטים בדף') + '</small></button>').join('') + '</div>' +
-      '<div class="sg-kinds" style="grid-template-columns:1fr 1fr;margin-top:8px"><button data-pic="1" class="' + (withPic ? 'on' : '') + '">🖼️ עם תמונת מוצר</button><button data-pic="0" class="' + (withPic ? '' : 'on') + '">🔤 בלי תמונה</button></div>' +
+      (kind === 'full' ? '<div class="sg-mut" style="margin-top:8px">🖼️ תמונת מוצר — רק בשליש ובחצי. דף שלם מודפס בלי תמונה.</div>'
+        : '<div class="sg-kinds" style="grid-template-columns:1fr 1fr;margin-top:8px"><button data-pic="1" class="' + (withPic ? 'on' : '') + '">🖼️ עם תמונת מוצר</button><button data-pic="0" class="' + (withPic ? '' : 'on') + '">🔤 בלי תמונה</button></div>') +
       '<div class="sg-paper" id="sgPaper" style="margin-top:12px;background-image:url(' + P.img + ')"><div class="sg-scale" id="sgScale">' + pageHtml(kind, slots, { dx: 0, dy: 0, sc: 100 }) + '</div>' +
       P.slots.map((b, i) => '<div class="sg-hit' + (i === sel ? ' on' : '') + '" data-i="' + i + '" style="left:' + (b[0] / 2.1) + '%;top:' + (b[1] / 2.97) + '%;width:' + (b[2] / 2.1) + '%;height:' + (b[3] / 2.97) + '%">' +
         (P.n > 1 ? '<span class="tag">' + (i + 1) + '</span>' : '') + (slots[i] ? '' : '<div class="empty">לחצו כאן ואז סרקו פריט</div>') + '</div>').join('') + '</div>' +
@@ -281,7 +290,7 @@
   function picNote() {
     const n = $('sgPicNote'); if (!n) return;
     const s = slots[sel];
-    n.innerHTML = withPic && s && !picOf(s) ? '<div class="sg-mut" style="margin-top:8px;color:#b45309;font-weight:700">🖼️ לפריט הזה אין תמונה באתר — השלט יודפס בלי תמונה</div>' : '';
+    n.innerHTML = withPic && kind !== 'full' && s && !picOf(s) ? '<div class="sg-mut" style="margin-top:8px;color:#b45309;font-weight:700">🖼️ לפריט הזה אין תמונה באתר — השלט יודפס בלי תמונה</div>' : '';
   }
   async function find(code, scanned) {
     const box = $('sgRes');
