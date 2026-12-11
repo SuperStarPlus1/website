@@ -633,11 +633,16 @@
     if ($('waGo')) $('waGo').addEventListener('click', async () => {
       let FB; try { FB = await fbSdk(w.appId, w.graphVersion); } catch (err) { return say(err.message, 'err'); }
       waIds = {};
+      // 11/12/2026: Meta wants the code exchanged with the same redirect address the window used — note it on the way out
+      let redirectUri = '';
+      const wo = window.open;
+      window.open = function (u, ...a) { try { const x = new URL(String(u), location.href); if (/\/dialog\/oauth/.test(x.pathname)) redirectUri = x.searchParams.get('redirect_uri') || ''; } catch (_) {} return wo.call(this, u, ...a); };
+      setTimeout(() => { window.open = wo; }, 3000);
       FB.login((resp) => {
         const code = resp && resp.authResponse && resp.authResponse.code;
         if (!code) return say('החיבור בוטל או לא הושלם', 'err');
         setTimeout(async () => {   // the account / number message may come a moment after
-          const x = await api({ action: 'clubWaConnect', code, wabaId: waIds.wabaId, phoneId: waIds.phoneId });
+          const x = await api({ action: 'clubWaConnect', code, wabaId: waIds.wabaId, phoneId: waIds.phoneId, redirectUri });
           if (!x.ok) return say(x.error || 'שגיאה', 'err');
           say('מחובר ✓ ' + (x.display || '') + ' — סמנו "הנציג עונה בוואטסאפ" כדי להפעיל', 'ok'); drawWa();
         }, 1500);
