@@ -605,7 +605,21 @@
         ? '<div class="row" style="margin-top:10px;align-items:center"><b>🟢 מחובר: <span dir="ltr">' + e(w.display) + '</span>' + (w.name ? ' · ' + e(w.name) : '') + '</b><button class="btn" id="waOff">ניתוק</button></div>' +
           '<label style="display:flex;gap:8px;align-items:center;margin:10px 0 4px;font-weight:700"><input type="checkbox" id="waOn"' + (w.on ? ' checked' : '') + '> הנציג עונה בוואטסאפ</label>' +
           '<div class="row"><label class="c" style="flex:0 1 220px">שעות שקט אחרי תשובה של הצוות<input type="number" id="waPause" min="1" max="168" value="' + e(w.pauseHours) + '"></label><button class="btn primary" id="waSave">💾 שמירה</button>' +
-          '<span class="note" style="flex:1 1 220px">ב-24 השעות האחרונות: ' + w.day.customers + ' לקוחות כתבו · ' + w.day.answers + ' תשובות של הנציג · ' + w.day.paused + ' בשקט (הצוות מטפל)</span></div>'
+          '<span class="note" style="flex:1 1 220px">ב-24 השעות האחרונות: ' + w.day.customers + ' לקוחות כתבו · ' + w.day.answers + ' תשובות של הנציג · ' + w.day.paused + ' בשקט (הצוות מטפל)</span></div>' +
+          // 11/12/2026: who writes — members who approved their details get answers (by first name); a known customer who did not → the club link;
+          // suppliers (the list below) → the supplier answers; an unknown number is asked: customer / supplier / work / other
+          '<div class="note" style="margin-top:10px"><b>מי מקבל מה:</b> חבר מועדון שאישר את פרטיו — תשובות מלאות, בשמו. לקוח שלא אישר — קישור להצטרפות / עדכון פרטים (' +
+            '<span dir="ltr">club-me</span>), והנציג עובר לשקט. ספק מהרשימה — תשובות לספקים, בשמו. מספר לא מזוהה — הנציג שואל: לקוח / ספק / עבודה / אחר.</div>' +
+          '<details style="margin-top:10px"' + (w.suppliers.length ? '' : ' open') + '><summary style="cursor:pointer;font-weight:700">🚚 ספקים (' + w.suppliers.filter((x) => x.active).length + ')</summary>' +
+            '<label class="c" style="margin-top:6px">מה הנציג אומר לספקים (שעות קבלת סחורה, לאן שולחים חשבוניות, תשלומים…)<textarea id="waSupK" rows="5">' + e(w.supplierKnowledge) + '</textarea></label>' +
+            '<div class="row" style="margin-top:4px"><button class="btn" id="waSupKSave">💾 שמירת המידע לספקים</button></div>' +
+            '<table style="margin-top:8px"><tr><th>ספק</th><th>איש קשר</th><th>וואטסאפ</th><th></th></tr>' +
+              w.suppliers.map((x) => '<tr' + (x.active ? '' : ' style="opacity:.5"') + '><td>' + e(x.name) + '</td><td>' + e(x.contact || '') + '</td><td dir="ltr">' + e(x.phone.replace(/^972/, '0')) + '</td><td>' +
+                '<button class="btn" data-sup="' + x.id + '" data-on="' + (x.active ? '0' : '1') + '">' + (x.active ? 'הסרה' : 'החזרה') + '</button></td></tr>').join('') +
+            '</table>' +
+            '<div class="row" style="margin-top:8px"><label class="c" style="flex:0 1 200px">שם הספק<input type="text" id="waSupN" maxlength="80"></label>' +
+              '<label class="c" style="flex:0 1 160px">איש קשר (לפנייה בשם)<input type="text" id="waSupC" maxlength="60"></label>' +
+              '<label class="c" style="flex:0 1 160px">מספר וואטסאפ<input type="tel" id="waSupP" dir="ltr" placeholder="05XXXXXXXX"></label><button class="btn primary" id="waSupAdd">➕ הוספה</button></div></details>'
         : (!w.appReady ? '<div class="warn">אפליקציית Meta של המערכת לא מוגדרת.</div>' :
           '<details open style="margin-top:8px"><summary style="cursor:pointer;font-weight:700">חיבור — פעם אחת</summary>' +
             '<div class="note" style="margin:6px 0"><b>אפליקציית Meta לוואטסאפ:</b> ' + (w.ownApp ? '<span dir="ltr">' + e(w.appId) + '</span> ✓' : 'עדיין של המערכת (<span dir="ltr">' + e(w.appId) + '</span>)') +
@@ -660,6 +674,18 @@
       const x = await api({ action: 'clubWaSave', on: $('waOn').checked, pauseHours: $('waPause').value });
       say(x.ok ? 'נשמר ✓' + ($('waOn').checked ? ' — הנציג עונה בוואטסאפ' : '') : (x.error || 'שגיאה'), x.ok ? 'ok' : 'err'); if (x.ok) drawWa();
     });
+    if ($('waSupKSave')) $('waSupKSave').addEventListener('click', async () => {
+      const x = await api({ action: 'clubWaSave', supplierKnowledge: $('waSupK').value }); say(x.ok ? 'נשמר ✓' : (x.error || 'שגיאה'), x.ok ? 'ok' : 'err');
+    });
+    if ($('waSupAdd')) $('waSupAdd').addEventListener('click', async () => {
+      const x = await api({ action: 'clubWaSupplierSave', name: $('waSupN').value, contact: $('waSupC').value, phone: $('waSupP').value });
+      say(x.ok ? 'הספק נוסף ✓' : (x.error || 'שגיאה'), x.ok ? 'ok' : 'err'); if (x.ok) drawWa();
+    });
+    box.querySelectorAll('[data-sup]').forEach((b) => b.addEventListener('click', async () => {
+      const r = w.suppliers.find((x) => String(x.id) === b.dataset.sup); if (!r) return;
+      const x = await api({ action: 'clubWaSupplierSave', id: r.id, name: r.name, contact: r.contact, phone: r.phone, active: b.dataset.on === '1' });
+      say(x.ok ? 'עודכן ✓' : (x.error || 'שגיאה'), x.ok ? 'ok' : 'err'); if (x.ok) drawWa();
+    }));
     if ($('waOff')) $('waOff').addEventListener('click', async () => {
       if (!confirm('לנתק את הנציג מהוואטסאפ? המספר נשאר באפליקציה בטלפון כרגיל.')) return;
       const x = await api({ action: 'clubWaDisconnect' }); say(x.ok ? 'נותק' : (x.error || 'שגיאה'), x.ok ? 'ok' : 'err'); drawWa();
