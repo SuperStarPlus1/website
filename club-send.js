@@ -600,7 +600,7 @@
     if (!w.ok) { box.innerHTML = '<p class="bad">' + e(w.error || 'שגיאה') + '</p>'; return; }
     box.innerHTML = '<h4>🟢 הנציג בוואטסאפ של החנות</h4>' +
       '<div class="note">הנציג עונה ללקוחות שכותבים למספר של החנות — אותו ידע ואותם מבצעים כמו באתר, בלי מידע אישי. המספר נשאר באפליקציית WhatsApp Business בטלפון, ' +
-        'ואפשר להמשיך לענות משם כרגיל: <b>כשמישהו מהצוות עונה ללקוח מהטלפון, הנציג שותק מול הלקוח הזה</b> למשך שעות השקט. גם לקוח שמבקש נציג אנושי, או שולח תמונה / הקלטה — מקבל תשובה קצרה, והנציג עובר לשקט.</div>' +
+        'ואפשר להמשיך לענות משם כרגיל: <b>כשמישהו מהצוות עונה ללקוח מהטלפון, הנציג שותק מול הלקוח הזה</b> למשך שעות השקט. גם לקוח שמבקש נציג אנושי מקבל תשובה קצרה, והנציג עובר לשקט. הקלטה / תמונה — הנציג מבקש לכתוב את השאלה בטקסט, וממשיך לענות.</div>' +
       (w.connected
         ? '<div class="row" style="margin-top:10px;align-items:center"><b>🟢 מחובר: <span dir="ltr">' + e(w.display) + '</span>' + (w.name ? ' · ' + e(w.name) : '') + '</b><button class="btn" id="waOff">ניתוק</button></div>' +
           '<label style="display:flex;gap:8px;align-items:center;margin:10px 0 4px;font-weight:700"><input type="checkbox" id="waOn"' + (w.on ? ' checked' : '') + '> הנציג עונה בוואטסאפ</label>' +
