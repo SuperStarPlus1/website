@@ -609,7 +609,7 @@
           // 11/12/2026: who writes — members who approved their details get answers (by first name); a known customer who did not → the club link;
           // suppliers (the list below) → the supplier answers; an unknown number is asked: customer / supplier / work / other
           '<div class="note" style="margin-top:10px"><b>מי מקבל מה:</b> חבר מועדון שאישר את פרטיו — תשובות מלאות, בשמו. לקוח שלא אישר — קישור להצטרפות / עדכון פרטים (' +
-            '<span dir="ltr">club-me</span>), והנציג עובר לשקט. ספק מהרשימה — תשובות לספקים, בשמו. מספר לא מזוהה — הנציג שואל: לקוח / ספק / עבודה / אחר.</div>' +
+            '<span dir="ltr">club-me</span>), והנציג עובר לשקט. ספק — תשובות לספקים, בשם איש הקשר (הספקים מרשימת הספקים בקומקס; כאן מוסיפים רק איש קשר ומספר וואטסאפ, ואפשר כמה אנשי קשר לספק). מספר לא מזוהה — הנציג שואל: לקוח / ספק / עבודה / אחר.</div>' +
           '<details style="margin-top:10px"' + (w.suppliers.length ? '' : ' open') + '><summary style="cursor:pointer;font-weight:700">🚚 ספקים (' + w.suppliers.filter((x) => x.active).length + ')</summary>' +
             '<label class="c" style="margin-top:6px">מה הנציג אומר לספקים (שעות קבלת סחורה, לאן שולחים חשבוניות, תשלומים…)<textarea id="waSupK" rows="5">' + e(w.supplierKnowledge) + '</textarea></label>' +
             '<div class="row" style="margin-top:4px"><button class="btn" id="waSupKSave">💾 שמירת המידע לספקים</button></div>' +
@@ -617,7 +617,8 @@
               w.suppliers.map((x) => '<tr' + (x.active ? '' : ' style="opacity:.5"') + '><td>' + e(x.name) + '</td><td>' + e(x.contact || '') + '</td><td dir="ltr">' + e(x.phone.replace(/^972/, '0')) + '</td><td>' +
                 '<button class="btn" data-sup="' + x.id + '" data-on="' + (x.active ? '0' : '1') + '">' + (x.active ? 'הסרה' : 'החזרה') + '</button></td></tr>').join('') +
             '</table>' +
-            '<div class="row" style="margin-top:8px"><label class="c" style="flex:0 1 200px">שם הספק<input type="text" id="waSupN" maxlength="80"></label>' +
+            '<datalist id="waSupList">' + w.comaxSuppliers.map((x) => '<option value="' + e(x.name) + '">').join('') + '</datalist>' +
+            '<div class="row" style="margin-top:8px"><label class="c" style="flex:0 1 220px">ספק (מרשימת הספקים בקומקס)<input type="text" id="waSupN" list="waSupList" placeholder="מתחילים להקליד…"></label>' +
               '<label class="c" style="flex:0 1 160px">איש קשר (לפנייה בשם)<input type="text" id="waSupC" maxlength="60"></label>' +
               '<label class="c" style="flex:0 1 160px">מספר וואטסאפ<input type="tel" id="waSupP" dir="ltr" placeholder="05XXXXXXXX"></label><button class="btn primary" id="waSupAdd">➕ הוספה</button></div></details>'
         : (!w.appReady ? '<div class="warn">אפליקציית Meta של המערכת לא מוגדרת.</div>' :
@@ -678,12 +679,14 @@
       const x = await api({ action: 'clubWaSave', supplierKnowledge: $('waSupK').value }); say(x.ok ? 'נשמר ✓' : (x.error || 'שגיאה'), x.ok ? 'ok' : 'err');
     });
     if ($('waSupAdd')) $('waSupAdd').addEventListener('click', async () => {
-      const x = await api({ action: 'clubWaSupplierSave', name: $('waSupN').value, contact: $('waSupC').value, phone: $('waSupP').value });
+      const nm = $('waSupN').value.trim(), hit = w.comaxSuppliers.find((x) => x.name === nm);
+      if (!hit) return say('יש לבחור ספק מהרשימה (מתחילים להקליד את השם ובוחרים)', 'err');
+      const x = await api({ action: 'clubWaSupplierSave', code: hit.code, contact: $('waSupC').value, phone: $('waSupP').value });
       say(x.ok ? 'הספק נוסף ✓' : (x.error || 'שגיאה'), x.ok ? 'ok' : 'err'); if (x.ok) drawWa();
     });
     box.querySelectorAll('[data-sup]').forEach((b) => b.addEventListener('click', async () => {
       const r = w.suppliers.find((x) => String(x.id) === b.dataset.sup); if (!r) return;
-      const x = await api({ action: 'clubWaSupplierSave', id: r.id, name: r.name, contact: r.contact, phone: r.phone, active: b.dataset.on === '1' });
+      const x = await api({ action: 'clubWaSupplierSave', id: r.id, code: r.supplier_code, contact: r.contact, phone: r.phone, active: b.dataset.on === '1' });
       say(x.ok ? 'עודכן ✓' : (x.error || 'שגיאה'), x.ok ? 'ok' : 'err'); if (x.ok) drawWa();
     }));
     if ($('waOff')) $('waOff').addEventListener('click', async () => {
