@@ -604,6 +604,9 @@
         'ואפשר להמשיך לענות משם כרגיל: <b>כשמישהו מהצוות עונה ללקוח מהטלפון, הנציג שותק מול הלקוח הזה</b> למשך שעות השקט. גם לקוח שמבקש נציג אנושי מקבל תשובה קצרה, והנציג עובר לשקט. הקלטה / תמונה — הנציג מבקש לכתוב את השאלה בטקסט, וממשיך לענות.</div>' +
       (w.connected
         ? '<div class="row" style="margin-top:10px;align-items:center"><b>🟢 מחובר: <span dir="ltr">' + e(w.display) + '</span>' + (w.name ? ' · ' + e(w.name) : '') + '</b><button class="btn" id="waOff">ניתוק</button></div>' +
+          // 14/12/2026: the connection's validity (Meta) — a 60-day one is renewed once with the permanent configuration
+          '<div class="note" style="margin-top:4px">תוקף החיבור: ' + (w.tokenExpires === 0 ? '✅ קבוע (לא פג)' : w.tokenExpires > 0 ? '⚠ עד ' + new Date(w.tokenExpires * 1000).toLocaleDateString('he-IL') +
+            ' — <button class="btn" id="waRenew"' + (w.configId ? '' : ' disabled') + '>🔁 חידוש לחיבור קבוע</button> (חלון של Meta כמו בחיבור; המספר נשאר בטלפון, הנציג נשאר פעיל)' : 'לא ידוע') + '</div>' +
           '<label style="display:flex;gap:8px;align-items:center;margin:10px 0 4px;font-weight:700"><input type="checkbox" id="waOn"' + (w.on ? ' checked' : '') + '> הנציג עונה בוואטסאפ</label>' +
           '<div class="row"><label class="c" style="flex:0 1 220px">שעות שקט אחרי תשובה של הצוות<input type="number" id="waPause" min="1" max="168" value="' + e(w.pauseHours) + '"></label><button class="btn primary" id="waSave">💾 שמירה</button>' +
           '<span class="note" style="flex:1 1 220px">ב-24 השעות האחרונות: ' + w.day.customers + ' לקוחות כתבו · ' + w.day.answers + ' תשובות של הנציג · ' + w.day.paused + ' בשקט (הצוות מטפל)</span></div>' +
@@ -646,7 +649,7 @@
       say(x.ok ? 'האפליקציה נשמרה ✓ — עכשיו שלבים 1–3 באפליקציה הזאת' : (x.error || 'שגיאה'), x.ok ? 'ok' : 'err'); if (x.ok) drawWa();
     });
     if ($('waCfgSave')) $('waCfgSave').addEventListener('click', async () => { const x = await api({ action: 'clubWaSave', configId: $('waCfg').value.trim() }); say(x.ok ? 'נשמר ✓' : (x.error || 'שגיאה'), x.ok ? 'ok' : 'err'); if (x.ok) drawWa(); });
-    if ($('waGo')) $('waGo').addEventListener('click', async () => {
+    const signup = async () => {
       let FB; try { FB = await fbSdk(w.appId, w.graphVersion); } catch (err) { return say(err.message, 'err'); }
       waIds = {};
       // 11/12/2026: Meta wants the code exchanged with the same redirect address the window used — note it on the way out
@@ -660,11 +663,13 @@
         setTimeout(async () => {   // the account / number message may come a moment after
           const x = await api({ action: 'clubWaConnect', code, wabaId: waIds.wabaId, phoneId: waIds.phoneId, redirectUri });
           if (!x.ok) return say(x.error || 'שגיאה', 'err');
-          say('מחובר ✓ ' + (x.display || '') + ' — סמנו "הנציג עונה בוואטסאפ" כדי להפעיל', 'ok'); drawWa();
+          say('מחובר ✓ ' + (x.display || '') + (x.on ? ' — הנציג ממשיך לענות' : ' — סמנו "הנציג עונה בוואטסאפ" כדי להפעיל'), 'ok'); drawWa();
         }, 1500);
       }, { config_id: w.configId, response_type: 'code', override_default_response_type: true,
         extras: { setup: {}, featureType: 'whatsapp_business_app_onboarding', sessionInfoVersion: '3' } });
-    });
+    };
+    if ($('waGo')) $('waGo').addEventListener('click', signup);
+    if ($('waRenew')) $('waRenew').addEventListener('click', signup);
     if ($('waMGo')) $('waMGo').addEventListener('click', async () => {
       $('waMGo').disabled = true;
       const x = await api({ action: 'clubWaConnectManual', phoneId: $('waMPh').value.trim(), wabaId: $('waMWaba').value.trim(), token: $('waMTok').value.trim() });
