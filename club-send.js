@@ -546,13 +546,14 @@
       '<div class="note">את מבצעי השבוע, המחירים ותקנון המועדון הנציג קורא לבד מהמערכת ומהאתר — אין צורך לכתוב אותם כאן.</div>' +
       '<div class="row" style="margin-top:8px"><button class="btn primary" id="chSave">💾 שמירה</button></div></div>' +
       '<div class="box" id="waBox" style="border:2px solid #25D366"><p class="note">טוען את מצב הוואטסאפ…</p></div>' +
+      '<div class="box" id="msgBox" style="border:2px solid #0866FF"><p class="note">טוען את מצב המסנג׳ר והאינסטגרם…</p></div>' +
       '<div class="box"><h4>🧪 בדיקה</h4><div class="note">שאלה לנציג כמו לקוח לא מחובר (גם כשהנציג כבוי באתר). מראה גם כמה עלתה התשובה.</div>' +
         '<div class="row" style="margin-top:6px"><label class="c">שאלה<input type="text" id="chQ" maxlength="600" value="מה המבצעים על שתייה השבוע?"></label>' +
         '<label class="c" style="flex:0 1 120px">שפה<select id="chL"><option value="he">עברית</option><option value="ar">ערבית</option></select></label><button class="btn" id="chTest"' + (r.connected ? '' : ' disabled') + '>שאל</button></div>' +
         '<div id="chA" style="white-space:pre-wrap;margin-top:8px"></div></div>' +
       '<div class="box"><h4>לפי ימים</h4>' + (r.days.length ? '<table><tr><th>יום</th><th>שיחות</th><th>שאלות</th><th>מחוברים</th><th>עלות</th></tr>' +
         r.days.map((d) => '<tr><td>' + e(d.day.split('-').reverse().join('/')) + '</td><td>' + d.chats + '</td><td>' + d.msgs + '</td><td>' + d.signed_in + '</td><td dir="ltr">' + usd(d.usd) + '</td></tr>').join('') + '</table>' : '<p class="note">עוד אין שימוש.</p>') + '</div>';
-    drawWa();
+    drawWa(); drawMsg();
     $('chConnect').addEventListener('click', async () => {
       const k = $('chKey').value.trim(); if (!k) return say('הדביקו את המפתח', 'err');
       $('chConnect').disabled = true;
@@ -692,6 +693,55 @@
     if ($('waOff')) $('waOff').addEventListener('click', async () => {
       if (!confirm('לנתק את הנציג מהוואטסאפ? המספר נשאר באפליקציה בטלפון כרגיל.')) return;
       const x = await api({ action: 'clubWaDisconnect' }); say(x.ok ? 'נותק' : (x.error || 'שגיאה'), x.ok ? 'ok' : 'err'); drawWa();
+    });
+  }
+
+  /* ---------- 💬 the agent on Messenger + Instagram (club-msg.ts, 14/12/2026) — general answers to everyone ---------- */
+  async function drawMsg() {
+    const box = $('msgBox'); if (!box) return;
+    const w = await api({ action: 'clubMsgInfo' });
+    if (!w.ok) { box.innerHTML = '<p class="bad">' + e(w.error || 'שגיאה') + '</p>'; return; }
+    box.innerHTML = '<h4>💬 הנציג במסנג׳ר ובאינסטגרם</h4>' +
+      '<div class="note">הנציג עונה למי שכותב לדף הפייסבוק (מסנג׳ר) או לאינסטגרם של החנות — <b>מידע כללי בלבד</b> (שעות, מבצעים, מוצרים, משרות), כי שם אין מספר טלפון לזיהוי. ' +
+        'שאלה אישית (קניות, קופונים, סל 41) — הפניה לאזור האישי / לוואטסאפ. ספק שמציג את עצמו מקבל את המידע לספקים. ' +
+        '<b>כשמישהו מהצוות עונה מתיבת ההודעות של הדף או מאפליקציית אינסטגרם, הנציג שותק מול אותו אדם</b> למשך שעות השקט של הוואטסאפ. בקשה לנציג אנושי — לפי שעות המענה (א׳–ה׳ 8:00–17:00).</div>' +
+      (w.connected
+        ? '<div class="row" style="margin-top:10px;align-items:center"><b>🔵 מחובר: ' + e(w.pageName) + (w.igName ? ' · 📸 <span dir="ltr">' + e(w.igName) + '</span>' : ' · (אין אינסטגרם מקושר לדף)') + '</b><button class="btn" id="msgOff">ניתוק</button></div>' +
+          '<label style="display:flex;gap:8px;align-items:center;margin:10px 0 4px;font-weight:700"><input type="checkbox" id="msgOn"' + (w.on ? ' checked' : '') + '> הנציג עונה במסנג׳ר</label>' +
+          '<label style="display:flex;gap:8px;align-items:center;margin:4px 0;font-weight:700"><input type="checkbox" id="msgIgOn"' + (w.igOn ? ' checked' : '') + (w.igId ? '' : ' disabled') + '> הנציג עונה באינסטגרם</label>' +
+          '<div class="row"><button class="btn primary" id="msgSave">💾 שמירה</button><span class="note" style="flex:1 1 220px">ב-24 השעות האחרונות: מסנג׳ר — ' + w.day.fb.people + ' כתבו, ' + w.day.fb.answers + ' תשובות · אינסטגרם — ' + w.day.ig.people + ' כתבו, ' + w.day.ig.answers + ' תשובות</span></div>' +
+          '<div class="note" style="margin-top:6px">עד שמטא מאשרים את האפליקציה (App Review), הנציג עונה רק לבעלי תפקיד באפליקציה (לבדיקות). אחרי האישור — לכולם.</div>'
+        : (!w.appReady ? '<div class="warn">אפליקציית Meta לא מוגדרת (ראו הוואטסאפ למעלה).</div>' :
+          '<details open style="margin-top:8px"><summary style="cursor:pointer;font-weight:700">חיבור — פעם אחת</summary>' +
+            '<ol class="note" style="margin:6px 0"><li>ב-<a href="https://developers.facebook.com/apps/' + e(w.appId) + '/" target="_blank" rel="noopener">האפליקציה של סופרסטאר ב-Meta</a>: <b>Facebook Login for Business → Configurations → Create</b>: סוג <b>User access token</b>, ההרשאות <span dir="ltr">pages_show_list, pages_messaging, pages_manage_metadata, business_management, instagram_basic, instagram_manage_messages</span>; לשמור ולהעתיק את ה-<b>Configuration ID</b> לכאן:</li></ol>' +
+            '<div class="row"><label class="c" style="flex:0 1 260px">Configuration ID<input type="text" id="msgCfg" dir="ltr" value="' + e(w.configId) + '"></label><button class="btn" id="msgCfgSave">שמירה</button></div>' +
+            '<ol class="note" start="2" style="margin:8px 0"><li>"חיבור מסנג׳ר ואינסטגרם" → בחלון של פייסבוק: להמשיך עם החשבון שמנהל את הדף, ולסמן את הדף <b>סופר סטאר</b> ואת האינסטגרם <b>@super.star.plus</b>.</li></ol>' +
+            '<button class="btn primary" id="msgGo">💬 חיבור מסנג׳ר ואינסטגרם</button></details>'));
+    if ($('msgCfgSave')) $('msgCfgSave').addEventListener('click', async () => { const x = await api({ action: 'clubMsgSave', configId: $('msgCfg').value.trim() }); say(x.ok ? 'נשמר ✓' : (x.error || 'שגיאה'), x.ok ? 'ok' : 'err'); if (x.ok) drawMsg(); });
+    if ($('msgGo')) $('msgGo').addEventListener('click', async () => {
+      let FB; try { FB = await fbSdk(w.appId, w.graphVersion); } catch (err) { return say(err.message, 'err'); }
+      const connect = async (userToken, pageId) => {
+        const x = await api({ action: 'clubMsgConnect', userToken, pageId });
+        if (!x.ok && x.choose && x.choose.length) {   // several pages and none is the store's — choose
+          const n = prompt('באיזה דף? ' + x.choose.map((p, i) => (i + 1) + ' = ' + p.name).join(' · '));
+          const pick = x.choose[Number(n) - 1]; if (pick) return connect(userToken, pick.id);
+        }
+        if (!x.ok) return say(x.error || 'שגיאה', 'err');
+        say('מחובר ✓ ' + (x.pageName || '') + (x.igName ? ' + ' + x.igName : '') + ' — סמנו את המתגים כדי להפעיל' + (x.warning ? ' (' + x.warning + ')' : ''), x.warning ? 'err' : 'ok'); drawMsg();
+      };
+      FB.login((resp) => {
+        const t = resp && resp.authResponse && resp.authResponse.accessToken;
+        if (!t) return say('החיבור בוטל או לא הושלם', 'err');
+        connect(t, '');
+      }, w.configId ? { config_id: w.configId } : { scope: 'pages_show_list,pages_messaging,pages_manage_metadata,business_management,instagram_basic,instagram_manage_messages' });
+    });
+    if ($('msgSave')) $('msgSave').addEventListener('click', async () => {
+      const x = await api({ action: 'clubMsgSave', on: $('msgOn').checked, igOn: $('msgIgOn').checked });
+      say(x.ok ? 'נשמר ✓' : (x.error || 'שגיאה'), x.ok ? 'ok' : 'err'); if (x.ok) drawMsg();
+    });
+    if ($('msgOff')) $('msgOff').addEventListener('click', async () => {
+      if (!confirm('לנתק את הנציג מהמסנג׳ר ומהאינסטגרם? ההודעות ממשיכות להגיע לדף כרגיל.')) return;
+      const x = await api({ action: 'clubMsgDisconnect' }); say(x.ok ? 'נותק' : (x.error || 'שגיאה'), x.ok ? 'ok' : 'err'); drawMsg();
     });
   }
 
