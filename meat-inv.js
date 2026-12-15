@@ -103,9 +103,49 @@
   }
   const countById = (id) => D.counts.find((c) => c.id === id) || null;
 
+  // a long period (the opening count is not the previous one) → built from the weeks already saved, no new file
+  // (15/12/2026, the owner): walk back from the closing count through the saved weeks to the opening count
+  function chainOf(fromId, toId) {
+    const from = countById(fromId); if (!from || !countById(toId)) return null;
+    const parts = [], missing = []; let cur = toId, guard = 0;
+    while (cur !== fromId && guard++ < 200) {
+      const c = countById(cur); if (!c || c.counted_at <= from.counted_at) break;
+      const r = D.reports.find((x) => x.to_count === cur), rf = r && r.from_count ? countById(r.from_count) : null;
+      if (r && rf && rf.counted_at >= from.counted_at) { parts.unshift(r); cur = r.from_count; continue; }
+      const pv = prevOf(cur); missing.unshift({ from: pv, to: cur }); if (!pv) break; cur = pv;
+    }
+    return { parts, missing };
+  }
+  function mergeRows(lists) {   // the weeks' Comax rows → one period: sums added, the newest last entry kept
+    const m = {};
+    lists.forEach((rows) => rows.forEach((r) => {
+      const x = m[r.barcode];
+      if (!x) { m[r.barcode] = { ...r }; return; }
+      ['salesSum', 'buySum', 'salesQty', 'buyQty'].forEach((k) => { x[k] = (Number(x[k]) || 0) + (Number(r[k]) || 0); });
+      if (r.lastDate && (!x.lastDate || r.lastDate > x.lastDate)) { x.lastDate = r.lastDate; x.lastQty = r.lastQty; x.lastSum = r.lastSum; x.name = r.name || x.name; }
+    }));
+    return Object.values(m);
+  }
+  let reportCache = {};
+  async function reportRows(id) {
+    if (reportCache[id]) return reportCache[id];
+    const full = await apiPost({ action: 'meatReport', ...mAuth(), id }).catch(() => null);
+    if (!full || !full.ok) throw new Error((full && full.error) || 'אין חיבור');
+    return (reportCache[id] = full.report.rows || []);
+  }
+  let CH = null;   // the long period being shown: {parts, missing}
   async function showWeek() {
-    W = null;
+    W = null; CH = null;
     const rep = D.reports.find((r) => r.to_count === sel.to && (r.from_count || null) === (sel.from || null));
+    if (!rep && sel.from && sel.from !== prevOf(sel.to)) {
+      CH = chainOf(sel.from, sel.to);
+      if (CH && CH.parts.length && !CH.missing.length) {
+        render();
+        try { W = compute(mergeRows(await Promise.all(CH.parts.map((r) => reportRows(r.id)))), { combined: CH.parts }); }
+        catch (err) { CH.error = err.message || String(err); }
+      }
+      return render();
+    }
     if (rep) {
       const full = await apiPost({ action: 'meatReport', ...mAuth(), id: rep.id }).catch(() => null);
       if (full && full.ok) {
@@ -173,6 +213,7 @@
       const sv = $('miSaveSt'); if (sv) sv.textContent = 'שומר…';
       const r = await apiPost({ action: 'meatSave', ...mAuth(), fromCount: sel.from, toCount: sel.to, fileName: file.name, rows, result: summaryOf(W) }).catch(() => ({ ok: false, error: 'אין חיבור' }));
       if (!r || !r.ok) { if ($('miSaveSt')) $('miSaveSt').innerHTML = '<span class="mi-badge mi-bad">השמירה נכשלה: ' + e((r && r.error) || '') + '</span>'; return; }
+      reportCache = {};
       await load(true);
     } catch (err) {
       if (st) st.innerHTML = '<span class="mi-badge mi-bad">' + e(err.message || err) + '</span>';
@@ -314,11 +355,25 @@
       '<label>סף התראת פחת %<input id="miThr" type="number" min="1" max="50" step="0.5" value="' + thr() + '" style="width:80px"></label>' +
       '<span style="flex:1"></span>' + (W ? '<button class="mi-btn ghost" id="miXls">⬇ ייצוא לאקסל</button>' : '') + '</div>';
     const period = from && to ? dmy(from.day) + ' עד ' + dmy(to.day) : to ? 'עד ' + dmy(to.day) : '';
+    if (CH) {   // a long period from the saved weeks
+      const wk = (a, b) => (countById(a) ? dm(countById(a).day) : '?') + '–' + (countById(b) ? dmy(countById(b).day) : '?');
+      if (CH.missing.length) {
+        h += '<div class="mi-warns" style="margin-top:12px"><b>📚 תקופה ארוכה ' + e(period) + '</b><div style="margin:6px 0">כדי לחשב אותה בלי קובץ חדש, צריך קובץ שמור לכל שבוע בתקופה. חסרים קבצים לשבועות האלה — לחיצה פותחת את השבוע להעלאה (פעם אחת, ואחר כך הוא נשמר):</div>' +
+          CH.missing.map((m) => '<button class="mi-btn ghost" data-wk="' + (m.from || '') + ':' + m.to + '" style="margin:3px">📦 ' + e(wk(m.from, m.to)) + '</button>').join('') + '</div></div>';
+        body.innerHTML = h; wireWeek(); return;
+      }
+      h += '<div class="mi-note" style="margin-top:12px">📚 <b>תקופה ארוכה ' + e(period) + '</b> — חושבה מ-' + CH.parts.length + ' הקבצים השמורים (' + CH.parts.map((r) => e(wk(r.from_count, r.to_count))).join(' · ') + '). אין צורך להעלות קובץ; קובץ חדש מעלים רק לשבוע של ספירה חדשה. ' +
+        'פתיחה = הספירה של ' + e(from ? dmy(from.day) : '') + ', סגירה = הספירה של ' + e(to ? dmy(to.day) : '') + ', הקניות והמכירות של כל השבועות מחוברות.</div>' +
+        (CH.error ? '<div class="mi-badge mi-bad">' + e(CH.error) + '</div>' : '') + '</div>';
+      if (!W) { body.innerHTML = h + (CH.error ? '' : '<div class="mi-empty">מחבר את השבועות…</div>'); wireWeek(); return; }
+    } else {
     h += '<div style="margin-top:12px"><input type="file" id="miFile" accept=".xlsx,.xls,.html,.htm" hidden>' +
       '<div class="mi-drop" id="miDrop">' + (saved ? '🔁 החלפת קובץ רכש ומכר לשבוע הזה' : '📦 העלאת קובץ "רכש מכר" מקומקס') +
       '<small>התקופה: ' + e(period) + ' — הפק בקומקס את הדוח לתאריכים האלה בדיוק. גרור לכאן או לחץ.</small></div>' +
       '<div id="miFileSt" style="margin-top:6px;font-size:13px"></div><div id="miSaveSt" style="font-size:13px"></div>' +
-      (saved ? '<div class="mi-note">נשמר ע"י ' + e(saved.uploaded_by) + ' ב-' + dmy(ilDay(saved.uploaded_at)) + ' ' + hm(saved.uploaded_at) + ' · קובץ: ' + e(saved.file_name) + '</div>' : '') + '</div></div>';
+      (saved ? '<div class="mi-note">נשמר ע"י ' + e(saved.uploaded_by) + ' ב-' + dmy(ilDay(saved.uploaded_at)) + ' ' + hm(saved.uploaded_at) + ' · קובץ: ' + e(saved.file_name) + '</div>' : '') +
+      '<div class="mi-note">💡 להשוואה לתקופה ארוכה — בחר ספירת פתיחה מוקדמת יותר. המערכת מחברת את הקבצים השמורים של השבועות, בלי להעלות קובץ חדש.</div></div></div>';
+    }
     if (!W) {
       h += '<div class="mi-empty">' + (saved ? 'טוען את השבוע…' : 'בחר ספירות והעלה את קובץ הרכש והמכר מקומקס לתקופה ' + e(period) + '.<br>הספירות עצמן כבר כאן — מטופס ספירת הבשר.') + '</div>';
       body.innerHTML = h; wireWeek(); return;
@@ -364,6 +419,7 @@
       drop.addEventListener('dragover', (ev) => { ev.preventDefault(); drop.style.background = '#fdf0e3'; });
       drop.addEventListener('drop', (ev) => { ev.preventDefault(); if (ev.dataTransfer.files[0]) onFile(ev.dataTransfer.files[0]); });
     }
+    document.querySelectorAll('[data-wk]').forEach((b) => b.addEventListener('click', () => { const [f, t] = b.dataset.wk.split(':'); sel.from = f ? Number(f) : null; sel.to = Number(t); showWeek(); }));
     $('miXls')?.addEventListener('click', exportXlsx);
     $('miQ')?.addEventListener('input', (ev) => { LS('q', ev.target.value); drawItems(); });
     $('miG')?.addEventListener('change', (ev) => { LS('g', ev.target.value); render(); });
