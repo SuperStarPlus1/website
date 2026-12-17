@@ -26,7 +26,7 @@
   const TEMPLATES = [['רישוי', 'רישיון עסק', 120], ['רישוי', 'היתר / אישור משרד הבריאות', 90], ['בטיחות', 'אישור כיבוי אש', 90], ['בטיחות', 'בדיקת מטפים', 30],
     ['כיול ובדיקה', 'כיול משקלות', 30], ['כיול ובדיקה', 'בדיקת מתקן חשמל', 60], ['ביטוח', 'ביטוח העסק', 60], ['חוזה', 'חוזה שכירות', 120],
     ['הסמכת עובד', 'קורס עזרה ראשונה', 30], ['הסמכת עובד', 'רישיון מלגזה', 30]];
-  let D = null, tab = 'dl', filter = 'all', showArc = false, busy = false;
+  let D = null, tab = 'dl', filter = 'all', showArc = false, busy = false, q = '';
 
   document.head.insertAdjacentHTML('beforeend', '<style>' +
     '#bfOv{position:fixed;inset:0;z-index:9000;background:#f1f5f9;overflow:auto;direction:rtl;font-family:inherit}#bfOv.hidden{display:none}' +
@@ -63,6 +63,10 @@
     '.bf-files a,.bf-files button.lnk{display:inline-block;margin:6px 0 0 8px;color:#2563eb;font-weight:700;font-size:13px;background:none;border:0;padding:0;cursor:pointer;font-family:inherit}' +
     '.bf-log{margin-top:10px;border-top:1px solid #f1f5f9;padding-top:8px;font-size:12.5px;color:#334155;max-height:180px;overflow:auto}.bf-log div{padding:3px 0}' +
     '.bf-log small{color:#94a3b8}' +
+    '.bf-sup{display:flex;gap:6px;align-items:stretch}.bf-sup select{flex:1}.bf-sup .bf-plus{margin-top:4px;border:1.5px solid #2563eb;background:#eff6ff;color:#2563eb;border-radius:9px;padding:0 12px;font:inherit;font-size:18px;font-weight:900;cursor:pointer}' +
+    '.bf-supnew{display:flex;gap:6px;margin-top:6px}.bf-supnew input{flex:1;margin-top:0!important}.bf-supnew button{border:0;background:#2563eb;color:#fff;border-radius:9px;padding:0 12px;font:inherit;font-weight:800;cursor:pointer}' +
+    '.bf-q{width:100%;box-sizing:border-box;border:1.5px solid #cbd5e1;border-radius:11px;padding:9px 11px;font:inherit;font-size:14.5px;background:#fff;margin-bottom:12px}' +
+    '.bf-done{margin-top:10px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:8px 10px;font-size:13.5px;color:#14532d;white-space:pre-wrap}' +
     '@media (max-width:520px){.bf-f{grid-template-columns:1fr}.bf-top h2{font-size:16px}.bf-seg button{padding:6px 9px;font-size:13px}}' +
     '</style>');
 
@@ -204,15 +208,25 @@
   const age = (t) => { const d = Math.floor((Date.now() - Date.parse(t)) / 864e5); return d <= 0 ? 'היום' : d === 1 ? 'אתמול' : 'לפני ' + d + ' ימים'; };
   const eqName = (id) => { const q = D.equipment.find((x) => x.id === id); return q ? q.name : ''; };
   const callRow = (c) => '<div class="bf-row" data-call="' + c.id + '"><span class="ic">' + (c.status === 'closed' ? '✅' : c.urgent ? '🚨' : '🔧') + '</span><span class="tx"><b>' + e(c.title) + '</b>' +
-    '<small>' + [eqName(c.equipmentId), 'נפתחה ' + age(c.openedAt) + ' · ' + c.openedBy, c.photos.length ? '📷 ' + c.photos.length : '', D.isAdmin && c.cost != null ? nis(c.cost) : ''].filter(Boolean).map(e).join(' · ') + '</small></span>' +
+    '<small>' + [eqName(c.equipmentId), c.status === 'closed' && c.done ? '🛠 ' + c.done.text.slice(0, 70) : '', 'נפתחה ' + age(c.openedAt) + ' · ' + c.openedBy, c.photos.length ? '📷 ' + c.photos.length : '', D.isAdmin && c.cost != null ? nis(c.cost) : ''].filter(Boolean).map(e).join(' · ') + '</small></span>' +
     '<span class="bf-days" style="background:' + ST[c.status][1] + ';color:' + ST[c.status][2] + '">' + ST[c.status][0] + '</span></div>';
+  // the search: equipment (name, type, location, supplier, notes) and faults (title, details, what was done, the equipment)
+  const norm = (t) => String(t || '').toLowerCase().replace(/["'׳״`\-]/g, '');
+  const hit = (...parts) => { const w = norm(q).split(/\s+/).filter(Boolean); if (!w.length) return true; const t = norm(parts.join(' ')); return w.every((x) => t.includes(x)); };
+  const eqHit = (x) => hit(x.name, x.category, x.location, x.supplier, x.supplierPhone, x.note);
+  const callHit = (c) => hit(c.title, c.description, c.supplier, eqName(c.equipmentId), c.done ? c.done.text : '', c.log.map((l) => l.text).join(' '));
   function eqView() {
-    const openC = D.calls.filter((c) => c.status !== 'closed'), closedC = D.calls.filter((c) => c.status === 'closed');
-    const eqs = D.equipment.filter((x) => !x.archived);
+    return '<input class="bf-q" id="bfQ" type="search" placeholder="🔍 חיפוש ציוד או תקלה — שם, סוג, מיקום, ספק, מה בוצע…" value="' + e(q) + '">' +
+      '<div id="bfEqList">' + eqList() + '</div>';
+  }
+  function eqList() {
+    const eqs = D.equipment.filter((x) => !x.archived && (eqHit(x) || D.calls.some((c) => c.equipmentId === x.id && callHit(c))));
+    const openC = D.calls.filter((c) => c.status !== 'closed' && callHit(c)), closedC = D.calls.filter((c) => c.status === 'closed' && callHit(c));
+    if (q.trim() && !eqs.length && !openC.length && !closedC.length) return '<div class="bf-empty">לא נמצא ציוד או תקלה שמתאימים ל„' + e(q.trim()) + '”.</div>';
     let h = '<div class="bf-bar"><span class="bf-h" style="margin:0">🔧 תקלות פתוחות (' + openC.length + ')</span><button class="bf-add" data-a="newCall">+ דיווח תקלה</button></div>';
-    h += openC.length ? openC.map(callRow).join('') : '<div class="bf-empty">✓ אין תקלות פתוחות.</div>';
+    h += openC.length ? openC.map(callRow).join('') : '<div class="bf-empty">' + (q.trim() ? 'אין תקלות פתוחות שמתאימות לחיפוש.' : '✓ אין תקלות פתוחות.') + '</div>';
     h += '<div class="bf-bar" style="margin-top:20px"><span class="bf-h" style="margin:0">🧊 ציוד (' + eqs.length + ')</span>' + (D.isAdmin ? '<button class="bf-add" style="background:#fff;color:#2563eb;border:1.5px solid #2563eb" data-a="newEq">+ ציוד</button>' : '') + '</div>';
-    if (!eqs.length) h += '<div class="bf-empty">' + (D.isAdmin ? 'אפשר לרשום כאן מקררים, מקפיאים, קופות, משקלות ומזגנים — עם הספק והמחיר. כל תקלה שתיפתח על מכשיר תיספר בעלות שלו, ותראו מתי כבר משתלם להחליף.' : 'עוד לא נרשם ציוד.') + '</div>';
+    if (!eqs.length) h += '<div class="bf-empty">' + (q.trim() ? 'אין ציוד שמתאים לחיפוש.' : D.isAdmin ? 'אפשר לרשום כאן מקררים, מקפיאים, קופות, משקלות ומזגנים — עם הספק והמחיר. כל תקלה שתיפתח על מכשיר תיספר בעלות שלו, ותראו מתי כבר משתלם להחליף.' : 'עוד לא נרשם ציוד.') + '</div>';
     h += eqs.map((x) => {
       const n = openC.filter((c) => c.equipmentId === x.id).length, c = x.cost;
       const hint = D.isAdmin && x.price && c && c.year >= 0.5 * x.price;
@@ -220,7 +234,7 @@
         [x.category, x.location, x.supplier, D.isAdmin && c && c.all ? 'תיקונים: ' + nis(c.all) + ' (' + c.calls + ')' : ''].filter(Boolean).map(e).join(' · ') + '</small></span>' +
         (hint ? '<span class="bf-days" style="background:#fef3c7;color:#92400e">💡 לשקול<br>החלפה</span>' : n ? '<span class="bf-days" style="background:#fee2e2;color:#b91c1c">' + n + ' פתוחות</span>' : '') + '</div>';
     }).join('');
-    if (closedC.length) h += '<details style="margin-top:18px"><summary class="bf-h" style="cursor:pointer">✅ טופלו (' + closedC.length + ', חצי שנה אחרונה)</summary>' + closedC.map(callRow).join('') + '</details>';
+    if (closedC.length) h += '<details style="margin-top:18px"' + (q.trim() ? ' open' : '') + '><summary class="bf-h" style="cursor:pointer">✅ טופלו (' + closedC.length + ', חצי שנה אחרונה)</summary>' + closedC.map(callRow).join('') + '</details>';
     return h;
   }
   function callForm(eqId) {
@@ -228,15 +242,21 @@
     dlg('<h3>+ דיווח תקלה</h3><div class="bf-f">' +
       '<div class="w"><label>מה התקלה<input id="bfCt" maxlength="120" placeholder="למשל: המקרר של החלב לא מקרר"></label></div>' +
       (eqs.length ? '<div class="w"><label>איזה מכשיר (לא חובה)<select id="bfCe"><option value="">—</option>' + eqs.map((x) => '<option value="' + x.id + '"' + (x.id === eqId ? ' selected' : '') + '>' + e(x.name) + (x.location ? ' · ' + e(x.location) : '') + '</option>').join('') + '</select></label></div>' : '') +
+      supField('bfCs', eqId ? (D.equipment.find((x) => x.id === eqId) || {}).supplier || '' : '') +
       '<div class="w"><label>פרטים<textarea id="bfCd" maxlength="2000"></textarea></label></div>' +
       '<div class="w"><label style="display:flex;align-items:center;gap:8px;font-size:14px;color:#0f172a"><input type="checkbox" id="bfCu" style="width:auto;margin:0"> 🚨 דחוף — לא יכול לחכות</label></div>' +
       '<div class="w"><button class="bf-chip" id="bfCp" type="button">📷 צילום / תמונה</button> <span id="bfCpn" class="bf-note"></span></div></div>' +
       '<div class="bf-acts"><button class="pri" data-a="save">פתיחת תקלה</button><span class="sp"></span><button data-a="close">ביטול</button></div>');
     let photo = null;
     $('bfCp').addEventListener('click', () => pickFile((name, b64) => { photo = { name, b64 }; $('bfCpn').textContent = '✓ ' + name; }, false));
+    supBind();
+    if ($('bfCe')) $('bfCe').addEventListener('change', () => {   // the equipment's supplier, when none was chosen
+      const q2 = D.equipment.find((x) => x.id === Number($('bfCe').value)), sel = $('bfCs');
+      if (q2 && q2.supplier && !sel.value) { if (![...sel.options].some((o) => o.value === q2.supplier)) { const o = document.createElement('option'); o.textContent = q2.supplier; sel.appendChild(o); } sel.value = q2.supplier; }
+    });
     on('close', dlgClose);
     on('save', async () => {
-      const item = { title: $('bfCt').value, description: $('bfCd').value, urgent: $('bfCu').checked, equipmentId: $('bfCe') ? Number($('bfCe').value) || 0 : 0 };
+      const item = { title: $('bfCt').value, description: $('bfCd').value, urgent: $('bfCu').checked, supplier: $('bfCs').value, equipmentId: $('bfCe') ? Number($('bfCe').value) || 0 : 0 };
       const r = await api('bfOpenCall', { item, ...(photo ? { name: photo.name, b64: photo.b64 } : {}) });
       if (!r.ok) return say(r.error, 'err');
       say('התקלה נפתחה — המנהלים קיבלו הודעה ✓'); dlgClose(); load();
@@ -250,9 +270,10 @@
       '<div class="bf-kv"><span>מצב</span><b style="color:' + ST[c.status][2] + '">' + ST[c.status][0] + '</b>' + (c.equipmentId ? '<span>מכשיר</span><div>' + e(eqName(c.equipmentId)) + '</div>' : '') +
       '<span>נפתחה</span><div>' + age(c.openedAt) + ' · ' + e(c.openedBy) + '</div>' + (c.closedAt ? '<span>טופלה</span><div>' + dmy(c.closedAt) + ' · ' + e(c.closedBy) + '</div>' : '') +
       (c.description ? '<span>פרטים</span><div style="white-space:pre-wrap">' + e(c.description) + '</div>' : '') + '</div>' +
-      '<div class="bf-files">' + c.photos.map((f) => '<button class="lnk" data-photo="' + e(f.path) + '">📷 ' + e(f.name) + '</button>').join('') + ' <button class="lnk" data-a="addPhoto">+ תמונה</button></div>' +
-      '<div class="bf-f" style="margin-top:12px"><div class="w"><label>עדכון / מה נעשה<textarea id="bfUn" maxlength="1000" placeholder="למשל: הטכנאי יגיע מחר ב-10"></textarea></label></div>' +
-      (D.isAdmin ? '<div><label>עלות (₪)<input type="number" id="bfUc" min="0" value="' + (c.cost != null ? c.cost : '') + '"></label></div><div><label>ספק / טכנאי<input id="bfUs" maxlength="80" value="' + e(c.supplier) + '"></label></div>' +
+      (c.done ? '<div class="bf-done"><b>🛠 מה בוצע:</b> ' + e(c.done.text) + '<br><small style="color:#166534">' + e(c.done.at) + ' · ' + e(c.done.by) + '</small></div>' : '') +
+      '<div class="bf-files">' + c.photos.map((f) => '<button class="lnk" data-photo="' + e(f.path) + '">' + (/\.(jpe?g|png|webp|gif|heic)$/i.test(f.name) ? '📷 ' : '📄 ') + e(f.name) + '</button>').join('') + ' <button class="lnk" data-a="addPhoto">+ תמונה / מסמך</button></div>' +
+      '<div class="bf-f" style="margin-top:12px"><div class="w"><label>עדכון<textarea id="bfUn" maxlength="1000" placeholder="למשל: הטכנאי יגיע מחר ב-10"></textarea></label></div>' +
+      (D.isAdmin ? '<div><label>עלות (₪)<input type="number" id="bfUc" min="0" value="' + (c.cost != null ? c.cost : '') + '"></label></div>' + supField('bfUs', c.supplier || (D.equipment.find((x) => x.id === c.equipmentId) || {}).supplier || '') +
         (eqs.length ? '<div class="w"><label>מכשיר<select id="bfUe"><option value="">—</option>' + eqs.map((x) => '<option value="' + x.id + '"' + (x.id === c.equipmentId ? ' selected' : '') + '>' + e(x.name) + '</option>').join('') + '</select></label></div>' : '') : '') + '</div>' +
       '<div class="bf-acts">' + (c.status !== 'closed' ? '<button class="pri" data-st="closed">✓ טופלה</button>' + (c.status !== 'wait' ? '<button data-st="wait">⏳ ממתינה לטכנאי</button>' : '') : '<button data-st="open">↩ פתיחה מחדש</button>') +
       '<button data-st="">💾 שמירת עדכון</button><span class="sp"></span><button data-a="close">סגירה</button></div>' +
@@ -262,15 +283,42 @@
     on('addPhoto', () => pickFile(async (name, b64) => {
       const r = await api('bfCallPhoto', { id: c.id, name, b64 });
       if (!r.ok) return say(r.error, 'err');
-      c.photos = r.photos; callDetail(c.id); say('התמונה נשמרה ✓');
-    }, false));
-    on('close', dlgClose);
+      c.photos = r.photos; callDetail(c.id); say('הקובץ נשמר ✓');
+    }, true));
+    on('close', dlgClose); supBind();
     d.querySelectorAll('[data-st]').forEach((b) => b.addEventListener('click', async () => {
+      if (b.dataset.st === 'closed') return closeForm(c);
       const extra = D.isAdmin ? { cost: $('bfUc').value === '' ? null : Number($('bfUc').value), supplier: $('bfUs').value, ...($('bfUe') ? { equipmentId: Number($('bfUe').value) || 0 } : {}) } : {};
       const r = await api('bfUpdateCall', { id: c.id, status: b.dataset.st, note: $('bfUn').value, ...extra });
       if (!r.ok) return say(r.error, 'err');
       say(b.dataset.st === 'closed' ? 'סומנה כטופלה ✓' : 'נשמר ✓'); await load(); if (b.dataset.st === 'closed') dlgClose(); else callDetail(c.id);
     }));
+  }
+  // closing a fault: what was done (required) + photos / documents of the work (not required)
+  function closeForm(c) {
+    const eqs = D.equipment.filter((x) => !x.archived), files = [];
+    dlg('<h3>✓ סיום טיפול — ' + e(c.title) + '</h3><div class="bf-f">' +
+      '<div class="w"><label>מה בוצע (חובה)<textarea id="bfDn" maxlength="1000" placeholder="למשל: הוחלף מאוורר במדחס, הטכנאי בדק ומקרר תקין"></textarea></label></div>' +
+      (D.isAdmin ? '<div><label>עלות (₪)<input type="number" id="bfUc" min="0" value="' + (c.cost != null ? c.cost : '') + '"></label></div>' + supField('bfUs', c.supplier || (D.equipment.find((x) => x.id === c.equipmentId) || {}).supplier || '') +
+        (eqs.length ? '<div class="w"><label>מכשיר<select id="bfUe"><option value="">—</option>' + eqs.map((x) => '<option value="' + x.id + '"' + (x.id === c.equipmentId ? ' selected' : '') + '>' + e(x.name) + '</option>').join('') + '</select></label></div>' : '') : '') +
+      '<div class="w"><button class="bf-chip" id="bfDf" type="button">📎 תמונה / מסמך (חשבונית, דוח טכנאי, צילום הטיפול)</button><div id="bfDfl" class="bf-note"></div></div></div>' +
+      '<div class="bf-acts"><button class="pri" data-a="done">✓ סיום טיפול</button><span class="sp"></span><button data-a="back">חזרה</button></div>');
+    const list = () => { $('bfDfl').innerHTML = files.map((f) => '✓ ' + e(f.name)).join('<br>'); };
+    $('bfDf').addEventListener('click', () => pickFile((name, b64) => { if (files.length >= 8) return say('עד 8 קבצים בפעם אחת', 'err'); files.push({ name, b64 }); list(); }, true));
+    on('back', () => callDetail(c.id)); supBind();
+    on('done', async (ev) => {
+      const note = $('bfDn').value.trim();
+      if (!note) { $('bfDn').focus(); return say('כתוב מה בוצע בטיפול', 'err'); }
+      const btn = ev.currentTarget; btn.disabled = true; btn.textContent = '⏳ שומר…';
+      for (const f of files) {
+        const r = await api('bfCallPhoto', { id: c.id, name: f.name, b64: f.b64 });
+        if (!r.ok) { btn.disabled = false; btn.textContent = '✓ סיום טיפול'; return say(f.name + ': ' + r.error, 'err'); }
+      }
+      const extra = D.isAdmin ? { cost: $('bfUc').value === '' ? null : Number($('bfUc').value), supplier: $('bfUs').value, ...($('bfUe') ? { equipmentId: Number($('bfUe').value) || 0 } : {}) } : {};
+      const r = await api('bfUpdateCall', { id: c.id, status: 'closed', note, ...extra });
+      if (!r.ok) { btn.disabled = false; btn.textContent = '✓ סיום טיפול'; return say(r.error, 'err'); }
+      say('הטיפול נסגר ותועד ✓'); dlgClose(); load();
+    });
   }
   function eqDetail(id) {
     const x = D.equipment.find((q) => q.id === id);
@@ -282,9 +330,11 @@
         .filter(([, v]) => v).map(([k, v]) => '<span>' + k + '</span><div>' + (k === 'טלפון' ? '<a href="tel:' + e(v) + '">' + e(v) + '</a>' : e(v)) + '</div>').join('') +
       (x.note ? '<span>הערות</span><div style="white-space:pre-wrap">' + e(x.note) + '</div>' : '') + '</div>' +
       (D.isAdmin && x.price && c && c.year >= 0.5 * x.price ? '<div class="bf-note" style="color:#92400e;font-weight:700">💡 התיקונים בשנה האחרונה הגיעו לחצי ממחיר המכשיר — כדאי לשקול החלפה.</div>' : '') +
-      (calls.length ? '<div class="bf-log"><b>תקלות</b>' + calls.map((q) => '<div>' + (q.status === 'closed' ? '✅ ' : '🔧 ') + e(q.title) + ' <small>· ' + dmy(q.openedAt) + (D.isAdmin && q.cost != null ? ' · ' + nis(q.cost) : '') + '</small></div>').join('') + '</div>' : '') +
+      (calls.length ? '<div class="bf-log"><b>תקלות</b>' + calls.map((k) => '<div data-hc="' + k.id + '" style="cursor:pointer">' + (k.status === 'closed' ? '✅ ' : '🔧 ') + e(k.title) + ' <small>· ' + dmy(k.openedAt) + (D.isAdmin && k.cost != null ? ' · ' + nis(k.cost) : '') + (k.photos.length ? ' · 📎 ' + k.photos.length : '') + '</small>' +
+        (k.done ? '<div style="color:#166534;padding:2px 0 0">🛠 ' + e(k.done.text) + '</div>' : '') + '</div>').join('') + '</div>' : '') +
       '<div class="bf-acts"><button class="pri" data-a="call">+ דיווח תקלה</button>' + (D.isAdmin ? '<button data-a="edit">✏ עריכה</button><button data-a="arcEq">🗄 לארכיון</button>' : '') + '<span class="sp"></span><button data-a="close">סגירה</button></div>');
     on('call', () => callForm(x.id)); on('edit', () => eqForm(x)); on('close', dlgClose);
+    $('bfDlg').querySelectorAll('[data-hc]').forEach((r) => r.addEventListener('click', () => callDetail(Number(r.dataset.hc))));
     on('arcEq', async () => { const r = await api('bfArchiveEquipment', { id: x.id, archived: true }); if (!r.ok) return say(r.error, 'err'); dlgClose(); load(); });
   }
   function eqForm(x) {
@@ -293,11 +343,12 @@
     dlg('<h3>' + (x.id ? '✏ עריכת ציוד' : '+ ציוד חדש') + '</h3><div class="bf-f">' +
       '<div class="w"><label>שם<input id="bfQn" maxlength="100" value="' + e(x.name) + '" placeholder="למשל: מקרר חלב 2"></label></div>' +
       inp('bfQc', 'סוג', x.category, '', ' maxlength="60" placeholder="מקרר, קופה, משקל…"') + inp('bfQl', 'מיקום', x.location, '', ' maxlength="80"') +
-      inp('bfQs', 'ספק / טכנאי', x.supplier, '', ' maxlength="80"') + inp('bfQp', 'טלפון הספק', x.supplierPhone, 'tel', ' maxlength="20"') +
+      supField('bfQs', x.supplier) + inp('bfQp', 'טלפון הספק', x.supplierPhone, 'tel', ' maxlength="20"') +
       inp('bfQr', 'מחיר (₪)', x.price, 'number', ' min="0"') + inp('bfQb', 'תאריך קנייה', x.bought, 'date') + inp('bfQw', 'אחריות עד', x.warranty, 'date') +
       (D.branches.length > 1 ? '<div><label>סניף<select id="bfQbr"><option value="">—</option>' + D.branches.map((b) => '<option' + (b === x.branch ? ' selected' : '') + '>' + e(b) + '</option>').join('') + '</select></label></div>' : '') +
       '<div class="w"><label>הערות<textarea id="bfQnote" maxlength="1000">' + e(x.note) + '</textarea></label></div></div>' +
       '<div class="bf-acts"><button class="pri" data-a="save">שמירה</button><span class="sp"></span><button data-a="back">ביטול</button></div>');
+    supBind((n) => { if (n && !$('bfQp').value.trim() && supPhone(n)) $('bfQp').value = supPhone(n); });
     on('back', () => (x.id ? eqDetail(x.id) : dlgClose()));
     on('save', async () => {
       const item = { id: x.id || 0, name: $('bfQn').value, category: $('bfQc').value, location: $('bfQl').value, supplier: $('bfQs').value, supplierPhone: $('bfQp').value,
@@ -314,11 +365,44 @@
     b.querySelectorAll('[data-f]').forEach((x) => x.addEventListener('click', () => { filter = x.dataset.f; showArc = false; draw(); }));
     b.querySelectorAll('[data-tpl]').forEach((x) => x.addEventListener('click', () => dlForm(null, TEMPLATES[Number(x.dataset.tpl)])));
     b.querySelectorAll('[data-dl]').forEach((x) => x.addEventListener('click', () => dlDetail(Number(x.dataset.dl))));
+    bindList(b);
+    if ($('bfQ')) $('bfQ').addEventListener('input', () => { q = $('bfQ').value; $('bfEqList').innerHTML = eqList(); bindList($('bfEqList')); });
+    const a = (k, f) => b.querySelectorAll('[data-a="' + k + '"]').forEach((x) => x.addEventListener('click', f));
+    a('newDl', () => dlForm(null)); a('arc', () => { showArc = !showArc; draw(); }); 
+  }
+  function bindList(b) {
     b.querySelectorAll('[data-call]').forEach((x) => x.addEventListener('click', () => callDetail(Number(x.dataset.call))));
     b.querySelectorAll('[data-eq]').forEach((x) => x.addEventListener('click', () => eqDetail(Number(x.dataset.eq))));
-    const a = (k, f) => b.querySelectorAll('[data-a="' + k + '"]').forEach((x) => x.addEventListener('click', f));
-    a('newDl', () => dlForm(null)); a('arc', () => { showArc = !showArc; draw(); }); a('newCall', () => callForm(0)); a('newEq', () => eqForm(null));
+    b.querySelectorAll('[data-a="newCall"]').forEach((x) => x.addEventListener('click', () => callForm(0)));
+    b.querySelectorAll('[data-a="newEq"]').forEach((x) => x.addEventListener('click', () => eqForm(null)));
   }
+  // the suppliers: chosen from a list (those already recorded in the equipment and the faults); "+" adds a new one into the list
+  function supField(id, cur) {
+    const names = (D.suppliers || []).map((x) => x.name);
+    if (cur && !names.includes(cur)) names.push(cur);
+    return '<div><label>ספק / טכנאי<span class="bf-sup"><select id="' + id + '"><option value="">— בחירת ספק —</option>' +
+      names.sort((a, b) => a.localeCompare(b, 'he')).map((n) => '<option' + (n === cur ? ' selected' : '') + '>' + e(n) + '</option>').join('') +
+      '</select><button type="button" class="bf-plus" data-supadd="' + id + '" title="ספק חדש">+</button></span></label>' +
+      '<div class="bf-supnew" id="' + id + 'N" style="display:none"><input id="' + id + 'T" maxlength="80" placeholder="שם הספק החדש"><button type="button" data-supok="' + id + '">הוספה</button></div></div>';
+  }
+  function supBind(onPick) {
+    const d = $('bfDlg');
+    d.querySelectorAll('[data-supadd]').forEach((b) => b.addEventListener('click', (ev) => {
+      ev.preventDefault(); const id = b.dataset.supadd, box = $(id + 'N');
+      box.style.display = box.style.display === 'none' ? 'flex' : 'none'; if (box.style.display === 'flex') $(id + 'T').focus();
+    }));
+    d.querySelectorAll('[data-supok]').forEach((b) => b.addEventListener('click', () => {
+      const id = b.dataset.supok, name = $(id + 'T').value.trim().replace(/\s+/g, ' ').slice(0, 80), sel = $(id);
+      if (!name) return say('כתוב את שם הספק', 'err');
+      const have = [...sel.options].find((o) => o.value.toLowerCase() === name.toLowerCase());
+      if (have) sel.value = have.value;
+      else { const o = document.createElement('option'); o.textContent = name; sel.appendChild(o); sel.value = name; (D.suppliers = D.suppliers || []).push({ name, phone: '' }); }
+      $(id + 'T').value = ''; $(id + 'N').style.display = 'none';
+      if (onPick) onPick(sel.value);
+    }));
+    if (onPick) d.querySelectorAll('.bf-sup select').forEach((sel) => sel.addEventListener('change', () => onPick(sel.value)));
+  }
+  const supPhone = (n) => { const x = (D.suppliers || []).find((s) => s.name === n); return x ? x.phone : ''; };
   function dlg(html) { const d = $('bfDlg'); d.innerHTML = '<div class="bf-m">' + html + '</div>'; d.classList.remove('hidden'); d.scrollTop = 0; }
   function dlgClose() { const d = $('bfDlg'); if (d) { d.classList.add('hidden'); d.innerHTML = ''; } }
   function on(k, f) { $('bfDlg').querySelectorAll('[data-a="' + k + '"]').forEach((x) => x.addEventListener('click', f)); }
