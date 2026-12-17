@@ -65,7 +65,7 @@
   /** a menu button's label (its arrow / text node kept) */
   function rename(btnId, from, to) {
     const b = $(btnId);
-    if (!b) return;
+    if (!b || b.textContent.includes(to)) return;   // 17/12: the page already has the final label
     for (const n of b.childNodes) if (n.nodeType === 3 && n.textContent.includes(from)) n.textContent = n.textContent.replace(from, to);
     if (!b.textContent.includes(to)) b.textContent = b.textContent.replace(from, to);
   }
