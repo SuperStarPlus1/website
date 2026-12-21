@@ -83,19 +83,27 @@
     if (j.title) codeInfo = j;
     const c = codeInfo || {};
     if (!document.getElementById('cIn')) {
+      // 21/12 (the owner): the one-time code is sent by itself as soon as the link is opened, to the phone registered
+      // under the link; the screen says so, and "שליחת קוד חדש" sends another
+      const sentTxt = c.via === 'sms' ? 'סיסמה חד-פעמית נשלחה למספר הטלפון הרשום במערכת' : 'סיסמה חד-פעמית נשלחה לכתובת המייל הרשומה במערכת';
       app.innerHTML = '<div class="card"><div style="font-size:38px">🔐</div><h1>' + e(c.title || 'מסמך מאובטח') + '</h1>' +
-        '<p>' + e(c.company || '') + ' שיתפ/ה איתך מסמך. לאימות, נשלח קוד ' + (c.via === 'sms' ? 'ב-SMS למספר ' : 'למייל ') + '<b dir="ltr">' + e(c.to || '') + '</b></p>' +
-        '<button class="btn" id="cSend">שליחת קוד</button>' +
+        '<p>' + e(c.company || '') + ' שיתפ/ה איתך מסמך מאובטח.</p>' +
+        '<p id="cSent" style="display:none;font-weight:700;color:#065f46;background:#ecfdf5;border-radius:10px;padding:9px 12px">📩 ' + sentTxt +
+        (c.to ? ' (<span dir="ltr">' + e(c.to) + '</span>)' : '') + '.<br>יש להקליד אותה כאן:</p>' +
         '<div id="cBox" style="display:none;margin-top:14px"><input id="cIn" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="••••••">' +
-        '<button class="btn" id="cGo">כניסה למסמך</button></div><div class="msg" id="cMsg"></div></div>';
-      document.getElementById('cSend').addEventListener('click', async (ev) => {
-        const b = ev.currentTarget; b.disabled = true; msg('שולח…');
-        const r = await api({ action: 'docSendCode', token: TOKEN }).catch(() => ({ ok: false, error: 'אין חיבור' }));
+        '<button class="btn" id="cGo">כניסה למסמך</button></div><div class="msg" id="cMsg"></div>' +
+        '<button class="btn plain" id="cSend" style="margin-top:12px">שליחת קוד חדש</button></div>';
+      const send = async (auto) => {
+        const b = document.getElementById('cSend'); b.disabled = true; msg('שולח סיסמה…');
+        const r = await api({ action: 'docSendCode', token: TOKEN, auto: !!auto }).catch(() => ({ ok: false, error: 'אין חיבור' }));
         b.disabled = false;
-        if (!r.ok) { msg(r.error || 'הקוד לא נשלח', 'bad'); return; }
-        b.textContent = 'שליחת קוד חדש'; b.className = 'btn plain';
-        document.getElementById('cBox').style.display = ''; document.getElementById('cIn').focus(); msg('הקוד נשלח', 'ok');
-      });
+        document.getElementById('cBox').style.display = '';
+        if (!r.ok) { msg(r.error || 'הסיסמה לא נשלחה', 'bad'); return; }
+        document.getElementById('cSent').style.display = ''; msg(auto ? '' : 'נשלחה סיסמה חדשה', 'ok');
+        document.getElementById('cIn').focus();
+      };
+      document.getElementById('cSend').addEventListener('click', () => send(false));
+      if (!j.error) send(true);
       const go = () => { const v = document.getElementById('cIn').value.replace(/\D/g, ''); if (v.length === 6) { msg('בודק…'); open(v); } };
       document.getElementById('cGo').addEventListener('click', go);
       document.getElementById('cIn').addEventListener('input', (ev) => { ev.target.value = ev.target.value.replace(/\D/g, ''); if (ev.target.value.length === 6) go(); });

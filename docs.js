@@ -191,6 +191,7 @@
           '<td>' + (l.opens ? l.maxPage + '/' + f.pages + ' (' + l.done + '%)' : '—') + '</td><td class="ds-hide-m">' + e(when(l.lastOpenAt)) + '</td><td style="white-space:nowrap">' +
           (l.audience === 'external' && !l.revoked ? '<button data-cp="' + l.id + '" title="העתקת הקישור">📋</button>' : '') + (l.opens ? '<button data-v="' + l.id + '" title="כל הפתיחות">📊</button>' : '') +
           (l.hasSig ? '<button data-sc="' + l.id + '" title="עותק חתום (PDF)">⬇ עותק חתום</button><button data-sg="' + l.id + '" title="החתימה">✍</button>' : '') +
+          (f.canEdit && l.audience === 'external' ? '<button data-ed="' + l.id + '" title="עריכת הרשאות הקישור">✏</button>' : '') +
           (f.canEdit ? (l.revoked ? '<button data-un="' + l.id + '" title="החזרת הגישה">♻</button>' : '<button data-rv="' + l.id + '" title="ביטול הגישה">⛔</button>') : '') + '</td></tr>').join('') +
         '</tbody></table></div>' : '<p class="ds-meta">המסמך עוד לא שותף. "👥 שליחה לעובדים" או "🔗 קישור חיצוני".</p>') +
       (F.opened && f.pages > 1 ? '<h4 style="margin:14px 0 4px">זמן קריאה לפי עמוד</h4><p class="ds-meta" style="margin:0 0 6px">כמה זמן קראו בכל עמוד (כל הקוראים יחד), וכמה קוראים הגיעו אליו — כאן רואים איפה מפסיקים לקרוא</p>' +
@@ -216,6 +217,37 @@
     const setRev = async (id, revoked) => { const x = await call({ action: 'docsLinkUpdate', linkId: Number(id), revoked }); if (!x.ok) { err('dsFile', x.error); return; } say(revoked ? 'הגישה בוטלה — הקישור לא ייפתח יותר' : 'הגישה הוחזרה', 'ok'); openFile(f.id); };
     body.querySelectorAll('[data-rv]').forEach((b) => b.addEventListener('click', () => { if (confirm('לבטל את הגישה של ' + byId(b.dataset.rv).recipient + '?')) setRev(b.dataset.rv, true); }));
     body.querySelectorAll('[data-un]').forEach((b) => b.addEventListener('click', () => setRev(b.dataset.un, false)));
+    body.querySelectorAll('[data-ed]').forEach((b) => b.addEventListener('click', () => editLink(byId(b.dataset.ed))));
+  }
+  // 21/12 (the owner): an existing external link — edit who it is for and how it opens: the phone / e-mail under it,
+  // a one-time code (sent to that phone when the link is opened), expiry, download, watermark, "tell me when opened"
+  function editLink(l) {
+    const f = F.file;
+    const body = overlay('dsForm', '✏ הרשאות הקישור — ' + l.recipient, 'השינוי חל מיד על הקישור הקיים. הכתובת שלו לא משתנה.', 560);
+    const p2 = (n) => String(n).padStart(2, '0'), d = l.expiresAt ? new Date(l.expiresAt) : null;
+    const expNow = d ? 'עד ' + p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear() : 'ללא הגבלה';
+    body.innerHTML = '<div class="ds-f"><label class="full">שם הנמען<input class="ds-in" id="elN" maxlength="80" value="' + e(l.recipient) + '"></label>' +
+      '<label>טלפון נייד<input class="ds-in" id="elP" inputmode="tel" dir="ltr" placeholder="05X-XXXXXXX" value="' + e(l.phone) + '"></label>' +
+      '<label>מייל<input class="ds-in" id="elM" type="email" dir="ltr" value="' + e(l.email) + '"></label>' +
+      '<label class="ds-chk full"><input type="checkbox" id="elCode"' + (l.needCode ? ' checked' : '') + '> 🔐 סיסמה חד-פעמית — כשפותחים את הקישור נשלחת סיסמה ב-SMS לטלפון הרשום כאן (אם אין טלפון — למייל), ורק איתה המסמך נפתח</label>' +
+      '<label>תוקף הקישור<select class="ds-in" id="elExp"><option value="">ללא שינוי (' + e(expNow) + ')</option><option value="0">ללא הגבלה</option><option value="1">יום אחד מהיום</option><option value="7">שבוע מהיום</option><option value="14">שבועיים מהיום</option><option value="30">חודש מהיום</option><option value="90">3 חודשים מהיום</option></select></label>' +
+      '<span></span>' +
+      '<label class="ds-chk"><input type="checkbox" id="elWm"' + (l.watermark ? ' checked' : '') + '> סימן מים עם שם הנמען</label><label class="ds-chk"><input type="checkbox" id="elDl"' + (l.allowDownload ? ' checked' : '') + '> לאפשר הורדה והדפסה</label>' +
+      '<label class="ds-chk full"><input type="checkbox" id="elNot"' + (l.notifyOpen ? ' checked' : '') + '> 📧 לעדכן אותי במייל כשנפתח</label></div>' +
+      '<p class="ds-meta" id="elHint" style="margin:8px 0 0"></p>' +
+      '<div style="margin-top:12px"><button class="btn primary" id="elGo">💾 שמירה</button></div>';
+    const hint = () => { $('elHint').textContent = $('elCode').checked ? ($('elP').value.trim() ? 'הסיסמה תישלח ב-SMS למספר ' + $('elP').value.trim() + ' בכל פעם שהקישור נפתח ממכשיר חדש.' : $('elM').value.trim() ? 'אין טלפון — הסיסמה תישלח למייל.' : '⚠ צריך לרשום טלפון נייד כדי לשלוח סיסמה.') : ''; };
+    ['elP', 'elM'].forEach((id) => $(id).addEventListener('input', hint)); $('elCode').addEventListener('change', hint); hint();
+    $('elGo').addEventListener('click', async (ev) => {
+      const b = ev.currentTarget; err('dsForm', ''); b.disabled = true;
+      const req = { action: 'docsLinkUpdate', linkId: l.id, recipient: $('elN').value.trim(), phone: $('elP').value.trim(), email: $('elM').value.trim(),
+        needCode: $('elCode').checked, allowDownload: $('elDl').checked, watermark: $('elWm').checked, notifyOpen: $('elNot').checked };
+      if ($('elExp').value !== '') req.expiresDays = Number($('elExp').value);
+      const x = await call(req);
+      b.disabled = false;
+      if (!x.ok) { err('dsForm', x.error); return; }
+      $('dsForm').classList.add('hidden'); say('הרשאות הקישור עודכנו', 'ok'); openFile(f.id);
+    });
   }
   async function copy(url) {
     try { await navigator.clipboard.writeText(url); say('הקישור הועתק', 'ok'); }
