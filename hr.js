@@ -2,7 +2,8 @@
 // _shared/hr-handlers.ts, rules and texts: _shared/hr-core.ts). Admin only.
 //   ⚙ ניהול ← 🗂 כרטיס עובד (pick an employee), or "🗂 כרטיס עובד מלא" in the employee's card — one window, tabs:
 //   👤 פרטים (Form 101, 106 — employee-records.js) · 🏦 חשבון בנק (saved here; filled from Form 101 until saved) ·
-//   📄 חוזה עבודה (employee-records.js) · 📂 מסמכים (every document — recruit.js) · ⚖ שימוע ופיטורים: a hearing —
+//   📄 חוזה עבודה (employee-records.js) · 📂 מסמכים (every document — recruit.js) ·
+//   👕 ביגוד וציוד (issues.js; with 📂 מסמכים permission) · ⚖ שימוע ופיטורים: a hearing —
 //   summons → protocol → decision — and a dismissal letter; each a PDF signed on screen, optionally sent to the employee,
 //   who signs that he received it.
 //   the employee: a letter waiting → a banner on the home screen and "📨 מכתבים", read + sign the receipt.
@@ -89,10 +90,11 @@
     await loadParts();
     if (!canCard() || !name) { if (name) say('אין לך הרשאה לכרטיס העובד המלא', 'err'); return; }
     backToPicker = !!fromPicker;
-    const P = parts();
+    const P = parts().slice();
+    if (P.includes('docs') && window.renderEmpIssues) P.splice(P.indexOf('docs') + 1, 0, 'issues');   // 👕 25/12/2026
     emp = name; tab = P.includes(startTab) ? startTab : P[0];
     const body = overlay('hrOverlay', '🗂 כרטיס עובד — ' + name, 'כל המידע והמסמכים של העובד/ת במקום אחד · ' + (isAdmin() ? 'אדמין בלבד' : 'לפי ההרשאות שלך'), 900);
-    const T = { details: '👤 פרטים', bank: '🏦 חשבון בנק', contract: '💼 העסקה וחוזה', docs: '📂 מסמכים', hr: '⚖ שימוע ופיטורים' };
+    const T = { details: '👤 פרטים', bank: '🏦 חשבון בנק', contract: '💼 העסקה וחוזה', docs: '📂 מסמכים', issues: '👕 ביגוד וציוד', hr: '⚖ שימוע ופיטורים' };
     body.innerHTML = '<div class="rc-tabs">' + P.map((k) => '<button data-t="' + k + '">' + T[k] + '</button>').join('') + '</div><div id="hrPane"></div>';
     body.querySelectorAll('[data-t]').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.t; drawTab(); }));
     C = null;
@@ -110,6 +112,7 @@
     if (tab === 'details') { if (window.renderEmpDetails) window.renderEmpDetails(emp, pane); return; }
     if (tab === 'contract') { if (window.renderEmpContract) window.renderEmpContract(emp, pane); return; }
     if (tab === 'docs') { if (window.renderEmployeeDocs) window.renderEmployeeDocs(emp, pane); return; }
+    if (tab === 'issues') { if (window.renderEmpIssues) window.renderEmpIssues(emp, pane); return; }
     if (!(await load())) return;
     if (tab === 'bank') drawBank(); else drawHr();
   }

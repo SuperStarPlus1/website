@@ -6,6 +6,7 @@
 //     ➕ קבלת ציוד — a free list: the item, how many, a serial number / a note
 //     the employee signs: ✍ now on this screen, or 📲 in his app (Push; "👕 ביגוד וציוד" on his home screen + a banner)
 //     a form: print / PDF · ✍ sign here · ⏰ reminder · ↩ returned · cancel (only before it is signed)
+//   🗂 כרטיס עובד ← 👕 ביגוד וציוד (25/12/2026): the same forms of one employee, what he holds now, ➕ new forms for him
 // Uses the app's own globals: apiPost, mgrAuth, state, toast.
 (function () {
   'use strict';
@@ -52,6 +53,7 @@
       $(id).querySelector('[data-close]').addEventListener('click', () => $(id).classList.add('hidden'));
     }
     $(id + 'T').textContent = title; $(id + 'S').textContent = sub || ''; $(id + 'E').textContent = '';
+    if ($(id).classList.contains('hidden')) document.body.appendChild($(id));   // on top of the employee card
     $(id).classList.remove('hidden');
     return $(id + 'B');
   }
@@ -105,8 +107,15 @@
   }
 
   /* ================= the manager ================= */
-  let L = null, tab = 'all', q = '';
+  let L = null, tab = 'all', q = '', src = 'mgr', cardCtx = null;
+  // after a change: refresh where the manager came from — the list, or the employee card
+  async function reload() {
+    if (src === 'card' && cardCtx && onCardTab(cardCtx.pane)) return renderCard(cardCtx.name, cardCtx.pane);
+    if (src === 'card') return;
+    return openMgr();
+  }
   async function openMgr() {
+    src = 'mgr';
     const body = overlay('isMgr', '👕 ביגוד וציוד', 'טופסי קבלת ביגוד וציוד — העובד/ת חותם/ת על הקבלה ומתחייב/ת להחזיר בסיום העסקה', 820);
     body.innerHTML = '<p class="is-meta">טוען…</p>';
     const x = await call({ action: 'issueList' });
@@ -135,7 +144,7 @@
       ' · ' + e(i.createdBy) + '</div></div>' + chip(i.status) + '</div>').join('') || '<p class="is-meta">אין טפסים' + (s ? ' שמתאימים לחיפוש' : '') + '</p>';
     $('isList').querySelectorAll('[data-id]').forEach((c) => c.addEventListener('click', () => detail(Number(c.dataset.id))));
   }
-  function form(kind) {
+  function form(kind, preset) {
     const isC = kind === 'clothing';
     const body = overlay('isForm', isC ? '👕 קבלת ביגוד' : '🧰 קבלת ציוד', isC ? 'כמות 0 = לא נמסר. אפשר להוסיף פריטים נוספים.' : 'רשימה חופשית: הפריט, הכמות ומספר סידורי או הערה', 700);
     const emps = (L && L.employees) || [];
@@ -144,7 +153,7 @@
       '<td><input class="q" type="number" min="0" max="999" inputmode="numeric" value="' + (fixed ? 0 : 1) + '"></td><td><input class="nt" maxlength="120"></td>' +
       '<td>' + (fixed ? '' : '<button class="x" title="הסרה">✕</button>') + '</td></tr>';
     body.innerHTML = '<div class="is-f"><label class="full">עובד/ת<select class="is-in" id="ifEmp"><option value="">— בחירה —</option>' +
-      emps.map((x) => '<option value="' + e(x.name) + '">' + e(x.name) + (x.branch ? ' · ' + e(x.branch) : '') + '</option>').join('') + '</select></label></div>' +
+      emps.map((x) => '<option value="' + e(x.name) + '"' + (x.name === preset ? ' selected' : '') + '>' + e(x.name) + (x.branch ? ' · ' + e(x.branch) : '') + '</option>').join('') + '</select></label></div>' +
       '<table class="is-rows" style="margin-top:10px"><thead><tr><th>פריט</th>' + (isC ? '<th>מידה</th>' : '') + '<th>כמות</th><th>' + (isC ? 'הערה' : 'מספר סידורי / הערה') + '</th><th></th></tr></thead><tbody id="ifRows">' +
       (isC ? CLOTHES.map((c) => row(c, true)).join('') : row('', false)) + '</tbody></table>' +
       '<button class="btn plain" id="ifAdd" style="margin-top:6px;font-size:12.5px">+ פריט נוסף</button>' +
@@ -178,7 +187,7 @@
       if (!x.ok) { err('isForm', x.error); return; }
       $('isForm').classList.add('hidden');
       say(req.mode === 'here' ? 'הטופס נחתם ונשמר ✓' : 'הטופס נשלח לעובד/ת לחתימה באפליקציה', 'ok');
-      await openMgr(); detail(x.id);
+      await reload(); detail(x.id);
     });
   }
   async function detail(id) {
@@ -200,9 +209,9 @@
     const on = (k, fn) => { if ($(k)) $(k).addEventListener('click', fn); };
     on('idPr', () => printForm(it, x.company));
     on('idRem', async () => { const r = await call({ action: 'issueRemind', id }); if (r.ok) say('נשלחה תזכורת', 'ok'); else err('isForm', r.error); });
-    on('idCan', async () => { if (!confirm('לבטל את הטופס? הוא יישמר כ"בוטל" ולא יופיע לעובד/ת.')) return; const r = await call({ action: 'issueCancel', id }); if (!r.ok) { err('isForm', r.error); return; } say('הטופס בוטל', 'ok'); await openMgr(); detail(id); });
-    on('idRet', async () => { const note = prompt('הפריטים הוחזרו. הערה (לא חובה), למשל מה חסר או במה המצב:', ''); if (note === null) return; const r = await call({ action: 'issueReturn', id, note }); if (!r.ok) { err('isForm', r.error); return; } say('סומן: הוחזר', 'ok'); await openMgr(); detail(id); });
-    on('idUnRet', async () => { const r = await call({ action: 'issueReturn', id, undo: true }); if (!r.ok) { err('isForm', r.error); return; } await openMgr(); detail(id); });
+    on('idCan', async () => { if (!confirm('לבטל את הטופס? הוא יישמר כ"בוטל" ולא יופיע לעובד/ת.')) return; const r = await call({ action: 'issueCancel', id }); if (!r.ok) { err('isForm', r.error); return; } say('הטופס בוטל', 'ok'); await reload(); detail(id); });
+    on('idRet', async () => { const note = prompt('הפריטים הוחזרו. הערה (לא חובה), למשל מה חסר או במה המצב:', ''); if (note === null) return; const r = await call({ action: 'issueReturn', id, note }); if (!r.ok) { err('isForm', r.error); return; } say('סומן: הוחזר', 'ok'); await reload(); detail(id); });
+    on('idUnRet', async () => { const r = await call({ action: 'issueReturn', id, undo: true }); if (!r.ok) { err('isForm', r.error); return; } await reload(); detail(id); });
     on('idHere', () => {
       $('idSign').innerHTML = signBlock('id', it.employee, it.commit) + '<div style="margin-top:10px"><button class="btn primary" id="idGo">✍ שמירת החתימה</button></div>';
       const p = wirePad('id');
@@ -211,10 +220,41 @@
         if (!name || !sig) { err('isForm', 'חסרים שם וחתימה'); return; }
         const r = await call({ action: 'issueSignHere', id, signedName: name, sig });
         if (!r.ok) { err('isForm', r.error); return; }
-        say('נחתם ✓', 'ok'); await openMgr(); detail(id);
+        say('נחתם ✓', 'ok'); await reload(); detail(id);
       });
     });
   }
+
+  /* ================= inside the employee card (hr.js — tab 👕) ================= */
+  // the card's pane is shared by its tabs — draw only while 👕 is the open tab
+  const onCardTab = (pane) => document.body.contains(pane) && !!document.querySelector('#hrOverlay:not(.hidden) [data-t="issues"].on');
+  async function renderCard(name, pane) {
+    src = 'card'; cardCtx = { name, pane };
+    if (!pane.innerHTML.trim()) pane.innerHTML = '<p class="is-meta">טוען…</p>';
+    const x = await call({ action: 'issueList' });
+    if (!onCardTab(pane)) return;   // the manager moved to another tab meanwhile
+    if (!x.ok) { pane.innerHTML = '<p class="merr">' + e(x.error || 'שגיאה') + '</p>'; return; }
+    L = x;
+    const rows = x.items.filter((i) => i.employee === name);
+    const canNew = (x.employees || []).some((m) => m.name === name);
+    // what the employee holds now: signed and not returned
+    const held = {};
+    rows.filter((i) => i.status === 'signed').forEach((i) => i.items.forEach((it) => { const k = it.name + (it.size ? ' ' + it.size : ''); held[k] = (held[k] || 0) + it.qty; }));
+    const heldTxt = Object.entries(held).map(([k, n]) => k + ' ×' + n).join(' · ');
+    const wait = rows.filter((i) => i.status === 'pending').length;
+    pane.innerHTML = '<h4 style="margin:4px 0">👕 ביגוד וציוד</h4>' +
+      (canNew ? '<div class="is-acts"><button class="btn primary" id="iscC">➕ קבלת ביגוד</button><button class="btn primary" id="iscE">➕ קבלת ציוד</button></div>'
+        : '<p class="is-meta">אי אפשר להנפיק טופס חדש: העובד/ת לא פעיל/ה או לא בסניף שלך.</p>') +
+      '<div class="is-commit" style="margin:6px 0 10px"><b>אצל העובד/ת כרגע:</b> ' + (heldTxt ? e(heldTxt) : 'אין פריטים חתומים שלא הוחזרו') +
+      (wait ? '<div class="is-meta">' + wait + ' ' + (wait === 1 ? 'טופס ממתין' : 'טפסים ממתינים') + ' לחתימה</div>' : '') + '</div>' +
+      (rows.map((i) => '<div class="is-card" data-id="' + i.id + '"><span class="ic">' + (KIND_IC[i.kind] || '📄') + '</span><div style="flex:1;min-width:0">' +
+        '<b>' + e(i.kindName) + '</b><div class="is-meta">' + e(itemsTxt(i.items)) + '</div><div class="is-meta">' + e(day(i.createdAt)) + ' · ' + e(i.createdBy) + '</div></div>' + chip(i.status) + '</div>').join('') ||
+        '<p class="is-meta">אין טפסי ביגוד או ציוד לעובד/ת.</p>');
+    if ($('iscC')) $('iscC').addEventListener('click', () => { src = 'card'; form('clothing', name); });
+    if ($('iscE')) $('iscE').addEventListener('click', () => { src = 'card'; form('equipment', name); });
+    pane.querySelectorAll('[data-id]').forEach((c) => c.addEventListener('click', () => { src = 'card'; detail(Number(c.dataset.id)); }));
+  }
+  window.renderEmpIssues = renderCard;
 
   /* ================= the employee ================= */
   let mine = [], myCompany = '';
