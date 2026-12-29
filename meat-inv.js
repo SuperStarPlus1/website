@@ -563,7 +563,7 @@
     let h = '<div class="mi-info">כאן קובעים לכל פריט: לאיזו קבוצה הוא שייך, אם הוא נקנה <b>שלם</b>, הוא <b>חלק</b> שנחתך משלם או נקנה <b>מוכן</b>, ומאילו שלמים הוא נחתך. ' +
       'בעמודת "נחתך מ" כותבים ברקודים של השלמים מופרדים בפסיק (ממוצע ביניהם), ו-| לחלופה אם לראשונים אין מחיר. "מחיר ידני" (כולל מע"מ, לק"ג) גובר על הכל.</div>';
     h += '<div class="mi-card"><div class="mi-row" style="margin-bottom:10px"><label>כניסה אחרונה תקפה עד (ימים לפני הספירה)<input id="miDays" type="number" min="1" max="365" value="' + D.priceDays + '" style="width:90px"></label>' +
-      '<span style="flex:1"></span><button class="mi-btn" id="miCatSave">💾 שמירה</button><span id="miCatSt" style="font-size:13px"></span></div>' +
+      '<span style="flex:1"></span><button class="mi-btn" id="miCatAdd" style="background:#fff;color:#7f1d2d;border:1px solid #7f1d2d">➕ פריט חדש</button><button class="mi-btn" id="miCatSave">💾 שמירה</button><span id="miCatSt" style="font-size:13px"></span></div>' +
       '<div class="mi-scroll"><table class="mi-tbl" id="miCat"><tr><th>ברקוד</th><th>שם</th><th>קבוצה</th><th>סוג</th><th>נחתך מ</th><th class="n">מחיר ידני</th><th>כניסה אחרונה ידועה</th><th>הסרה</th></tr>';
     for (const i of rows) {
       const p = D.priceMap[String(i.barcode)];
@@ -577,16 +577,43 @@
         '<td>' + (i.isNew ? '' : '<input type="checkbox" data-f="rm">') + '</td></tr>';
     }
     body.innerHTML = h + '</table></div></div>';
+    // 29/12/2026 (the owner): add an item that is not in the catalog yet and was not seen in a count / a price file
+    $('miCatAdd').addEventListener('click', () => {
+      const tr = document.createElement('tr');
+      tr.dataset.bc = ''; tr.className = 'mi-added'; tr.style.background = '#ecfdf5';
+      tr.innerHTML = '<td><input class="mi-in" data-f="bc" inputmode="numeric" placeholder="ברקוד" style="width:110px;direction:ltr"><br><span class="mi-badge mi-ok">פריט חדש</span></td>' +
+        '<td><input class="mi-in" data-f="name" placeholder="שם הפריט" style="width:170px"></td>' +
+        '<td><select class="mi-in" data-f="grp">' + GROUPS.map((g) => '<option>' + g + '</option>').join('') + '</select></td>' +
+        '<td><select class="mi-in" data-f="kind">' + Object.entries(KIND).map(([k, l]) => '<option value="' + k + '"' + (k === 'cut' ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></td>' +
+        '<td><input class="mi-in" data-f="sources" style="width:190px;direction:ltr" placeholder="888006, 888009"></td>' +
+        '<td><input class="mi-in" data-f="manual" type="number" step="0.01" min="0" style="width:85px"></td><td>—</td>' +
+        '<td><button class="mi-btn" data-f="drop" title="ביטול" style="padding:2px 8px">✕</button></td>';
+      const head = $('miCat').querySelector('tr');
+      head.parentNode.insertBefore(tr, head.nextSibling);
+      tr.querySelector('[data-f="drop"]').addEventListener('click', () => tr.remove());
+      tr.querySelector('[data-f="bc"]').focus();
+    });
     $('miCatSave').addEventListener('click', async () => {
-      const items = [], remove = [];
+      const items = [], remove = [], errs = [];
+      const known = new Set([...document.querySelectorAll('#miCat tr[data-bc]')].map((tr) => tr.dataset.bc).filter(Boolean));
       document.querySelectorAll('#miCat tr[data-bc]').forEach((tr) => {
         const g = (f) => tr.querySelector('[data-f="' + f + '"]');
         if (g('rm') && g('rm').checked) { remove.push(tr.dataset.bc); return; }
+        let bc = tr.dataset.bc;
+        if (!bc) {   // a row added with ➕
+          bc = g('bc').value.trim();
+          if (!bc && !g('name').value.trim()) return;   // left empty — skipped
+          if (!/^\d{1,20}$/.test(bc)) { errs.push('ברקוד לא תקין: ' + (bc || '(ריק)')); return; }
+          if (known.has(bc)) { errs.push('הברקוד ' + bc + ' כבר בקטלוג'); return; }
+          if (!g('name').value.trim()) { errs.push('חסר שם לברקוד ' + bc); return; }
+          known.add(bc);
+        }
         const isNew = !!tr.querySelector('.mi-warn');
         if (isNew && g('grp').value === 'לא משויך') return;   // a new barcode is added only once given a group
-        items.push({ barcode: tr.dataset.bc, name: g('name').value.trim(), grp: g('grp').value, kind: g('kind').value,
+        items.push({ barcode: bc, name: g('name').value.trim(), grp: g('grp').value, kind: g('kind').value,
           sources: g('sources').value.split('|').map((s) => s.split(/[,\s]+/).map((b) => b.trim()).filter(Boolean)).filter((s) => s.length), manualCost: g('manual').value });
       });
+      if (errs.length) { $('miCatSt').innerHTML = '<span class="mi-badge mi-bad">' + e(errs.join(' · ')) + '</span>'; return; }
       $('miCatSt').textContent = 'שומר…';
       const r = await apiPost({ action: 'meatItemsSave', ...mAuth(), items, remove, days: Number($('miDays').value) || 14 }).catch(() => null);
       if (r && r.ok) { $('miCatSt').innerHTML = '<span class="mi-badge mi-ok">נשמר</span>'; await load(true); tab = 'cat'; render(); }
