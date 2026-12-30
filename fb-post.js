@@ -1280,7 +1280,7 @@
     box.querySelectorAll('[data-f]').forEach((el) => el.addEventListener('input', () => { it[el.dataset.f] = el.value; it.missing = false; reRenderSoon(it); }));
     const alt = box.querySelector('[data-alt]');
     if (alt) alt.addEventListener('change', () => { const n = build(it.alts[Number(alt.value)], it.over); n.q = it.q; n.over = it.over; n.alts = it.alts; S.items[i] = n; drawOut(); });
-    box.querySelector('[data-img]').addEventListener('change', (ev) => { const f = ev.target.files[0]; if (!f) return; it.src = URL.createObjectURL(f); it.custom = true; renderOne(it); reRenderSoon('cover'); });
+    box.querySelector('[data-img]').addEventListener('change', (ev) => { const f = ev.target.files[0]; ev.target.value = ''; if (f) replacePhoto(it, f); });
     box.querySelectorAll('[data-mv]').forEach((b) => b.addEventListener('click', () => { const j = i + Number(b.dataset.mv); if (j < 0 || j >= S.items.length) return; [S.items[i], S.items[j]] = [S.items[j], S.items[i]]; drawOut(); }));
     box.querySelector('[data-del]').addEventListener('click', () => { S.items.splice(i, 1); drawOut(); });
     box.querySelector('[data-star]').addEventListener('click', (ev) => {
@@ -1289,6 +1289,66 @@
     });
     box.querySelector('[data-cut]').addEventListener('click', (ev) => { it.cut = !cutOf(it); ev.target.textContent = it.cut ? '✂ רקע הוסר ↺' : '✂ הסרת רקע'; renderOne(it); });
   }
+  /* ---------- 31/12/2026 (the owner): a photo replaced by hand — transparent, checked on the screen, and kept ONCE in the
+     general photo store (api catalogImageReplace → products/<barcode>.webp: the site, the catalog, the signs, the next
+     posts; never "חדש על המדף"; the store PC copies it into the Dropbox catalog folder instead of the original) ---------- */
+  const CHECK = 'background:repeating-conic-gradient(#e5e7eb 0% 25%,#fff 0% 50%) 50%/22px 22px';
+  /** the cut photo → a trimmed square-ish transparent image (at most 800px), WebP (PNG where the browser cannot) */
+  async function exportCut(res) {
+    const [x, y, w, h] = res.box, k = Math.min(1, 800 / Math.max(w, h)), m = Math.round(Math.max(w, h) * 0.04);
+    const c = document.createElement('canvas'); c.width = Math.round((w + m * 2) * k); c.height = Math.round((h + m * 2) * k);
+    const g = c.getContext('2d'); if (!res.cut) { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); }
+    g.drawImage(res.cv, x, y, w, h, Math.round(m * k), Math.round(m * k), Math.round(w * k), Math.round(h * k));
+    const blob = await new Promise((r) => c.toBlob(r, 'image/webp', 0.9));
+    const b = blob && blob.type === 'image/webp' ? blob : await new Promise((r) => c.toBlob(r, 'image/png'));
+    const b64 = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).split(',')[1]); fr.readAsDataURL(b); });
+    return { b64, url: URL.createObjectURL(b), width: c.width };
+  }
+  function replacePhoto(it, file) {
+    const raw = URL.createObjectURL(file); let cut = true, res = null;
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:14px';
+    ov.innerHTML = '<div style="background:#fff;border-radius:14px;max-width:720px;width:100%;max-height:94vh;overflow:auto;padding:16px;direction:rtl">' +
+      '<h4 style="margin:0 0 6px">🖼 החלפת תמונה — ' + e(it.n1 || it.bc || '') + (it.bc ? ' <span style="color:#64748b;font-weight:400">' + e(it.bc) + '</span>' : '') + '</h4>' +
+      '<div class="note">בודקים שהמוצר שלם ושהרקע נעלם — משמאל על משבצות (שקוף), מימין על הכחול של הפוסט.</div>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0"><div style="' + CHECK + ';border-radius:10px;aspect-ratio:1;display:flex;align-items:center;justify-content:center"><img data-pv style="max-width:92%;max-height:92%"></div>' +
+      '<div style="background:#0A6CF0;border-radius:10px;aspect-ratio:1;display:flex;align-items:center;justify-content:center"><img data-pv style="max-width:92%;max-height:92%;filter:drop-shadow(0 10px 14px rgba(0,0,0,.35))"></div></div>' +
+      '<label style="display:flex;gap:6px;align-items:center;font-weight:700"><input type="checkbox" data-cutchk checked> ✂ להסיר את הרקע (בתמונה שכבר שקופה — רק מנקה שוליים לבנים)</label>' +
+      '<div class="note" data-st style="margin-top:6px"></div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">' +
+      (it.bc && API ? '<button class="btn primary" data-save>💾 שמירה במאגר התמונות (אתר, קטלוג, שילוט ופוסטים)</button>' : '') +
+      '<button class="btn" data-once>רק לפוסט הזה</button><button class="btn" data-x>ביטול</button></div>' +
+      (it.bc && API ? '<div class="note" style="margin-top:8px">השמירה מחליפה את התמונה של הברקוד הזה בכל המערכת — פעם אחת. המוצר <b>לא</b> יופיע ב"חדש על המדף". התמונה המקורית לא נמחקת: המחשב בחנות מעביר אותה לתיקייה _לפני_החלפה בלילה.</div>' : '') + '</div>';
+    document.body.appendChild(ov);
+    const st = (t) => { ov.querySelector('[data-st]').innerHTML = t; };
+    const show = async () => {
+      st('מכין…');
+      try { const img = await new Promise((r, j) => { const i = new Image(); i.onload = () => r(i); i.onerror = j; i.src = raw; }); res = cutout(img, cut); }
+      catch (_) { st('<span class="bad">לא תמונה</span>'); return; }
+      const x = await exportCut(res); ov.querySelectorAll('[data-pv]').forEach((im) => { im.src = x.url; }); res.x = x;
+      st(cut && !res.cut ? '⚠ לא הצלחתי להפריד את הרקע בתמונה הזו — היא תופיע על כרטיס לבן. עדיף תמונה על רקע לבן אחיד או PNG שקוף.' : '');
+    };
+    const close = () => { ov.remove(); URL.revokeObjectURL(raw); };
+    ov.querySelector('[data-cutchk]').addEventListener('change', (ev) => { cut = ev.target.checked; show(); });
+    ov.querySelector('[data-x]').addEventListener('click', close);
+    const useLocal = (src) => { it.src = src; it.custom = true; it.cut = false; renderOne(it); reRenderSoon('cover'); };
+    ov.querySelector('[data-once]').addEventListener('click', () => { if (!res) return; useLocal(res.x.url); close(); });
+    const sv = ov.querySelector('[data-save]');
+    if (sv) sv.addEventListener('click', async () => {
+      if (!res) return; sv.disabled = true; st('שומר במאגר…');
+      try {
+        const r = await API({ action: 'catalogImageReplace', barcode: it.bc, data: res.x.b64, width: res.x.width, name: [it.n1, it.n2].join(' ').trim() });
+        if (!r || !r.ok) throw new Error((r && r.error) || 'שגיאה');
+        const url = IMG_SB + encodeURIComponent(r.barcode) + '.webp?v=' + Date.now();
+        [...imgP.keys()].forEach((k) => { if (k.includes('/' + r.barcode + '.webp')) imgP.delete(k); });
+        [...cutP.keys()].forEach((k) => { if (k.includes('/' + r.barcode + '.webp')) cutP.delete(k); });
+        it.src = url; it.custom = true; it.cut = false; renderOne(it); reRenderSoon('cover');
+        say('התמונה נשמרה במאגר ✓'); close();
+      } catch (err) { st('<span class="bad">' + e(err.message) + '</span>'); sv.disabled = false; }
+    });
+    show();
+  }
+
   let renderSeq = 0;
   async function renderAll() {
     const seq = ++renderSeq; await fontsReady();
