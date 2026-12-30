@@ -320,15 +320,40 @@
     img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('לא תמונה: ' + file.name)); };
     img.src = url;
   });
+  /** the next 20:00 (Israel, the device's clock) — the usual publish time */
+  function mvDefault() {
+    const d = new Date(); if (d.getHours() >= 20) d.setDate(d.getDate() + 1);
+    const p2 = (n) => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + 'T20:00';
+  }
   async function drawMiv() {
     const p = $('csP');
     p.innerHTML = '<div class="box"><h4>🖼 דף המבצעים — <a href="https://www.superstar-plus.co.il/mivtzaim" target="_blank" rel="noopener">superstar-plus.co.il/mivtzaim</a></h4><div class="note" id="mvInfo">טוען…</div></div>' +
       '<div class="box"><h4>העלאת המבצעים של השבוע</h4><div class="note">בוחרים את כל התמונות (או תיקייה). הסדר בדף — לפי שמות הקבצים (1, 2, 3… / 01, 02…), כמו הסקריפט. התמונה הראשונה — התמונה הראשית (וגם התמונה בשיתוף בוואטסאפ). התמונות הקיימות בדף מוחלפות.</div>' +
       '<div class="row" style="margin-top:8px"><label class="c">תמונות<input type="file" id="mvFiles" accept="image/jpeg,image/png,image/webp" multiple></label><label class="c">או תיקייה שלמה<input type="file" id="mvDir" webkitdirectory></label></div>' +
-      '<div id="mvPrev"></div><div class="row" style="margin-top:10px"><button class="btn primary" id="mvGo" disabled>🚀 פרסום לדף המבצעים</button><span class="note" id="mvProg"></span></div><div class="bar"><i id="mvBar"></i></div></div>';
-    api({ action: 'clubMivInfo' }).then((r) => {
-      $('mvInfo').textContent = r.ok ? 'כרגע בדף: ' + r.live + ' תמונות' + (r.last ? ' · עודכן לאחרונה ' + dt(r.last.at) : '') : 'לא הצלחתי לבדוק את הדף: ' + (r.error || '');
+      '<div id="mvPrev"></div>' +
+      // 30/12/2026 (the owner): publish at a time — the link stays the same, the page changes only then
+      '<div class="row" style="margin-top:10px;gap:14px;align-items:center"><label class="c" style="flex-direction:row;gap:6px;align-items:center"><input type="radio" name="mvWhen" value="now" checked> לפרסם עכשיו</label>' +
+      '<label class="c" style="flex-direction:row;gap:6px;align-items:center"><input type="radio" name="mvWhen" value="at"> לתזמן ל-</label><input type="datetime-local" id="mvAt" value="' + mvDefault() + '" disabled></div>' +
+      '<div class="row" style="margin-top:10px"><button class="btn primary" id="mvGo" disabled>🚀 פרסום לדף המבצעים</button><span class="note" id="mvProg"></span></div><div class="bar"><i id="mvBar"></i></div></div>';
+    const info = () => api({ action: 'clubMivInfo' }).then((r) => {
+      if (!r.ok) { $('mvInfo').textContent = 'לא הצלחתי לבדוק את הדף: ' + (r.error || ''); return; }
+      const sc = r.scheduled;
+      $('mvInfo').innerHTML = e('כרגע בדף: ' + r.live + ' תמונות' + (r.last ? ' · עודכן לאחרונה ' + dt(r.last.at) : '')) +
+        (sc ? '<div style="margin-top:6px;padding:8px 10px;border-radius:8px;background:' + (sc.failed ? '#fee2e2' : '#eff6ff') + '">' +
+          (sc.failed ? '⚠ הפרסום המתוזמן ל-' + e(dt(sc.at)) + ' נכשל: ' + e(sc.failed) : '🕒 מתוזמן: ' + sc.images + ' תמונות יפורסמו ב-<b>' + e(dt(sc.at)) + '</b> (' + e(sc.by || '') + ')' + (sc.lastError ? ' · ניסיון אחרון נכשל, ינסה שוב' : '')) +
+          ' <button class="btn" id="mvCancel" style="margin-inline-start:8px">ביטול התזמון</button></div>' : '');
+      if ($('mvCancel')) $('mvCancel').addEventListener('click', async () => {
+        if (!confirm('לבטל את הפרסום המתוזמן? הדף יישאר כמו שהוא עכשיו.')) return;
+        const x = await api({ action: 'clubMivCancel' });
+        if (x.ok) { say('התזמון בוטל', 'ok'); info(); } else say(x.error || 'שגיאה', 'err');
+      });
     });
+    info();
+    document.querySelectorAll('input[name="mvWhen"]').forEach((r) => r.addEventListener('change', () => {
+      const at = document.querySelector('input[name="mvWhen"]:checked').value === 'at';
+      $('mvAt').disabled = !at; $('mvGo').textContent = at ? '🕒 תזמון הפרסום' : '🚀 פרסום לדף המבצעים';
+    }));
     const pick = (list) => {
       mivFiles = [...list].filter((f) => /^image\/(jpeg|png|webp)$/.test(f.type)).sort(byName);
       $('mvPrev').innerHTML = mivFiles.length ? '<div class="note" style="margin:8px 0 4px">' + mivFiles.length + ' תמונות, בסדר הזה:</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px">' +
@@ -340,7 +365,10 @@
     $('mvFiles').addEventListener('change', () => pick($('mvFiles').files));
     $('mvDir').addEventListener('change', () => pick($('mvDir').files));
     $('mvGo').addEventListener('click', async () => {
-      if (!confirm('לפרסם ' + mivFiles.length + ' תמונות לדף המבצעים? התמונות הנוכחיות בדף יוחלפו.')) return;
+      const at = document.querySelector('input[name="mvWhen"]:checked').value === 'at' ? $('mvAt').value : '';
+      if (at && !(new Date(at).getTime() > Date.now() + 60000)) { say('בחרו תאריך ושעה בעתיד', 'err'); return; }
+      const when = at ? new Date(at).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+      if (!confirm(at ? 'לתזמן ' + mivFiles.length + ' תמונות לדף המבצעים ל-' + when + '?\n\nעד אז הדף נשאר כמו שהוא; בשעה הזו התמונות יוחלפו (אותו קישור). אם כבר יש פרסום מתוזמן — הוא יוחלף בזה.' : 'לפרסם ' + mivFiles.length + ' תמונות לדף המבצעים? התמונות הנוכחיות בדף יוחלפו.')) return;
       $('mvGo').disabled = true;
       const shas = [];
       try {
@@ -351,9 +379,10 @@
           shas.push(x.sha);
         }
         $('mvProg').textContent = 'מפרסם…';
-        const x = await api({ action: 'clubMivPublish', shas });
+        const x = await api({ action: 'clubMivPublish', shas, ...(at ? { at } : {}) });
         if (!x.ok) throw new Error(x.error || 'שגיאה');
         $('mvBar').style.width = '100%';
+        if (x.scheduled) { $('mvProg').innerHTML = '✓ תוזמן — ' + x.images + ' תמונות יפורסמו ב-' + e(dt(x.scheduled)) + '. עד אז הדף נשאר כמו שהוא.'; say('הפרסום תוזמן ✓', 'ok'); info(); return; }
         $('mvProg').innerHTML = '✓ פורסם — ' + x.images + ' תמונות. הדף יתעדכן בתוך כדקה: <a href="https://www.superstar-plus.co.il/mivtzaim" target="_blank" rel="noopener">לצפייה</a>';
         say('דף המבצעים פורסם ✓', 'ok');
       } catch (err) { $('mvProg').innerHTML = '<span class="bad">' + e(err.message) + '</span>'; $('mvGo').disabled = false; }
