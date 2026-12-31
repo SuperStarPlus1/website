@@ -296,6 +296,185 @@
     },
   };
 
+
+  /* ================= 🎨 the design book engine (31/12/2026, the owner approved the design book learned from his past
+     posts — C:\Dropbox\סריקות חנות\מבצעים): one engine for any campaign instead of one drawing per season. The fixed
+     skeleton of every Superstar card (the campaign's header top left, the logo top right, the product in the middle on a
+     soft shadow, the name bottom right, the deal bottom left: qty · ק"ג/יח' ב- · a big price, the agorot raised, a small ₪,
+     a tiny note); what changes — the header's style, its words and the colours — is data (S.studio), not code.
+     head: 'wordmark' (white heavy letters, a dark outline, a small plate above — "סופר סטאר / סופר שוק!")
+           'number'   (a huge 3D number in gold or red — 10⁹⁰, 8, 5)
+           'phrase'   (golden words with a blue outline — Happy New Sale!, Flash Sale, Black Friday)
+     pal:  the palette — blue (the weekly), gold (the Eids: beige and gold, a gold ribbon under the price), ramadan
+           (blue with an arabesque border), night (deep blue and gold), red (the 3D red number), custom (from a picture) ================= */
+  const PALS = {
+    blue: { name: 'כחול שבועי', bg: ['#3d9bff', '#0a63e6', '#0040b0'], ink: '#fff', stroke: '#0b2a6b', accent: '#f59e0b', accInk: '#0b2a6b', pill: '#1e2a8a', pillInk: '#fff', face: 'gold' },
+    gold: { name: 'זהב ובז׳ (עיד)', bg: ['#f6efe2', '#e6d9c1', '#c9b48f'], ink: '#3b2a12', stroke: '#fff', accent: '#c99a2e', accInk: '#fff', pill: '#b8892a', pillInk: '#fff', face: 'gold', ribbon: true },
+    ramadan: { name: 'רמדאן כחול', bg: ['#4fb0ff', '#1677e6', '#0a4fb8'], ink: '#fff', stroke: '#0b2a6b', accent: '#f6c744', accInk: '#0b2a6b', pill: '#f6c744', pillInk: '#0b2a6b', face: 'gold', arabesque: true },
+    night: { name: 'לילה וזהב', bg: ['#2f56c9', '#16308f', '#0a174d'], ink: '#fff', stroke: '#0a174d', accent: '#f6c744', accInk: '#0a174d', pill: '#1d4ed8', pillInk: '#fff', face: 'gold' },
+    red: { name: 'כחול ואדום', bg: ['#3d9bff', '#0a63e6', '#0040b0'], ink: '#fff', stroke: '#0b2a6b', accent: '#ef4444', accInk: '#fff', pill: '#1e2a8a', pillInk: '#fff', face: 'red' },
+  };
+  const HEADS = { wordmark: 'מילת מותג (סופר שוק!)', number: 'מספר תלת-ממדי (10.90)', phrase: 'ביטוי זהב (Happy New Sale!)' };
+  const ST0 = { head: 'wordmark', text: 'סופר שוק!', plate: 'סופר סטאר', pal: 'blue', custom: null, fan: true };
+  const stu = () => Object.assign({}, ST0, S.studio || {});
+  const palOf = (st) => (st.pal === 'custom' && st.custom ? Object.assign({}, PALS.blue, st.custom) : PALS[st.pal] || PALS.blue);
+  let INK = '#fff';   // the colour of the name and the deal (the gold palette writes them dark)
+
+  /** the background: light in the middle, darker to the bottom — as in every post of the archive */
+  function studioBg(g, P) {
+    const r = g.createRadialGradient(W / 2, W * 0.42, 40, W / 2, W * 0.5, W * 0.78);
+    r.addColorStop(0, P.bg[0]); r.addColorStop(0.55, P.bg[1]); r.addColorStop(1, P.bg[2]);
+    g.fillStyle = r; g.fillRect(0, 0, W, W);
+    const b = g.createLinearGradient(0, W * 0.78, 0, W); b.addColorStop(0, 'rgba(0,0,0,0)'); b.addColorStop(1, 'rgba(0,20,70,' + (P.ink === '#fff' ? 0.28 : 0.12) + ')');
+    g.fillStyle = b; g.fillRect(0, W * 0.78, W, W * 0.22);
+    if (P.arabesque) { g.save(); g.globalAlpha = 0.16; for (let y = 40; y < W; y += 120) for (const x of [36, W - 36]) star8(g, x, y, 34, '#fff'); g.restore(); }
+  }
+  function faceGrad(g, P, y0, y1) {
+    if (P.face === 'red') { const gr = g.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, '#ff8a8a'); gr.addColorStop(0.5, '#ef2b2b'); gr.addColorStop(1, '#a50f0f'); return gr; }
+    return gold(g, y0, y1);
+  }
+  /** the campaign's header, in the box (right edge x, top y, width w, height h) — top left of a card, the middle of the cover */
+  function studioHead(g, st, P, x, y, w, h) {
+    const text = String(st.text || '').trim() || 'מבצעים!';
+    g.save();
+    if (st.head === 'number') {
+      // a huge number with depth: the same text drawn again and again down-right in a dark tone, then the gradient face
+      const m = /^(\d+)(?:[.,](\d+))?/.exec(text), int = m ? m[1] : text, cents = m && m[2] ? m[2] : '', rest = m ? text.slice(m[0].length).trim() : '';
+      ltr(g); let px = h * (rest ? 0.78 : 0.95); font(g, 900, px);
+      const wOf = () => g.measureText(int).width + (cents ? g.measureText(cents).width * 0.45 : 0);
+      while (px > 40 && wOf() > w) { px -= 4; font(g, 900, px); }
+      const tw = wOf(), x0 = x - w / 2 - tw / 2, base = y + px * 0.9;
+      const intW = () => { font(g, 900, px); return g.measureText(int).width; };
+      const layer = (dx, dy, fill) => { g.fillStyle = fill; font(g, 900, px); g.fillText(int, x0 + dx, base + dy); if (cents) { const cw = intW() + 4; font(g, 900, px * 0.45); g.fillText(cents, x0 + dx + cw, base - px * 0.42 + dy); } };
+      g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 18; g.shadowOffsetY = 10;
+      for (let d = Math.round(px * 0.07); d > 0; d -= 2) layer(d * 0.6, d, P.face === 'red' ? '#7a0a0a' : '#8a5a12');
+      g.shadowColor = 'transparent'; g.lineJoin = 'round'; g.strokeStyle = P.stroke; g.lineWidth = Math.max(6, px * 0.05);
+      font(g, 900, px); g.strokeText(int, x0, base); g.fillStyle = faceGrad(g, P, base - px, base); g.fillText(int, x0, base);
+      if (cents) { const cx = x0 + g.measureText(int).width + 4; font(g, 900, px * 0.45); g.strokeText(cents, cx, base - px * 0.42); g.fillText(cents, cx, base - px * 0.42); }
+      if (rest) { g.restore(); g.save(); head(g, rest, x - 10, y + h - 6, h * 0.2, P.ink, P.stroke, 8, w); }
+    } else if (st.head === 'phrase') {
+      // golden words, two lines when long, a little tilt, a heavy blue outline
+      const words = text.split(/\s+/); let lines = [text];
+      if (words.length > 1) { let best = 1, diff = 1e9; for (let i = 1; i < words.length; i++) { const a = words.slice(0, i).join(' ').length, b = words.slice(i).join(' ').length; if (Math.abs(a - b) < diff) { diff = Math.abs(a - b); best = i; } } lines = [words.slice(0, best).join(' '), words.slice(best).join(' ')]; }
+      const isLatin = !/[\u0590-\u06ff]/.test(text); if (isLatin) ltr(g); else rtl(g);
+      let px = h / lines.length * 0.86; font(g, 'italic 900', px);
+      while (px > 30 && lines.some((l) => g.measureText(l).width > w * 0.96)) { px -= 3; font(g, 'italic 900', px); }
+      g.translate(x - w / 2, y + h / 2); g.rotate(-0.05); g.textAlign = 'center'; g.lineJoin = 'round';
+      lines.forEach((l, i) => {
+        const yy = (i - (lines.length - 1) / 2) * px * 1.02 + px * 0.34;
+        g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 14; g.shadowOffsetY = 7;
+        g.strokeStyle = P.stroke; g.lineWidth = Math.max(8, px * 0.13); g.strokeText(l, 0, yy);
+        g.shadowColor = 'transparent'; g.fillStyle = faceGrad(g, P, yy - px, yy); g.fillText(l, 0, yy);
+      });
+    } else {
+      // the wordmark: a small plate above ("סופר סטאר"), the heavy white words with a dark outline under it
+      const plate = String(st.plate || '').trim();
+      if (plate) pill(g, plate, x - 10, y + h * 0.17, { bg: P.accent, fg: P.accInk, px: Math.round(h * 0.2), rot: -0.02, pad: 20 });
+      head(g, text, x, y + h * (plate ? 0.86 : 0.7), Math.round(h * (plate ? 0.5 : 0.62)), P.ink, P.stroke, Math.max(8, h * 0.05), w);
+    }
+    g.restore();
+  }
+  /** the product's photos, by what it is: a pack of 2–4 units with one photo → that many copies, side by side (the archive) */
+  async function studioPhotos(it) {
+    const list = await photosOf(it); const st = stu();
+    const q = parseInt(deal(it).q, 10);
+    if (st.fan !== false && list.length === 1 && list[0] && /יח|מארז|בקבוק|קופסה|שקית|وحدة/.test(String(it.unit || deal(it).word || '')) && q >= 2 && q <= 4) return Array(q).fill(list[0]);
+    return list;
+  }
+  async function renderStudioCard(it, cv) {
+    const g = cv.getContext('2d'), st = stu(), P = palOf(st);
+    studioBg(g, P);
+    studioHead(g, st, P, 560, 18, 520, 270);
+    await drawLogo(g, W - 50 - 250, 30, 250);
+    drawPhotos(g, await studioPhotos(it), 110, 300, 860, 560);
+    if (P.ribbon) {   // the Eid's gold ribbon under the deal, its tip to the right
+      g.save(); const gr = g.createLinearGradient(0, 900, 0, 1060); gr.addColorStop(0, '#f3d27a'); gr.addColorStop(1, '#b8862a');
+      g.fillStyle = gr; g.shadowColor = 'rgba(0,0,0,.25)'; g.shadowBlur = 12; g.beginPath(); g.moveTo(0, 905); g.lineTo(610, 905); g.lineTo(660, 980); g.lineTo(610, 1058); g.lineTo(0, 1058); g.closePath(); g.fill(); g.restore();
+    }
+    INK = P.ribbon ? '#fff' : P.ink; const end = shukPrice(g, it); INK = P.ink; shukName(g, it, end); drawNote(g, it); INK = '#fff';
+  }
+  async function renderStudioCover(cv) {
+    const g = cv.getContext('2d'), st = stu(), P = palOf(st);
+    studioBg(g, P);
+    studioHead(g, st, P, W / 2 + 420, 70, 840, 380);
+    const dates = S.cover || coverDates();
+    if (dates) pill(g, dates, W / 2, 500, { bg: P.pill, fg: P.pillInk, px: 46, align: 'center', rot: -0.02 });
+    // the symbol: the post's first products, standing together (instead of a fixed drawing)
+    const lead = [...S.items.filter((i) => i.star), ...S.items.filter((i) => !i.star)].slice(0, 4);
+    const ph = (await Promise.all(lead.map((i) => photosOf(i).then((l) => l[0]).catch(() => null)))).filter(Boolean);
+    if (ph.length) drawPhotos(g, ph, 120, 560, 840, 330); else concept(g, 'weekly');
+    await drawLogo(g, W / 2 - 140, 900, 280);
+  }
+
+  /* ---------- 🎨 colours from a picture (a past post): the background, the dark outline and the accent ---------- */
+  function paletteFrom(img) {
+    const c = document.createElement('canvas'), k = 160 / Math.max(img.naturalWidth, img.naturalHeight);
+    c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height);
+    const d = g.getImageData(0, 0, c.width, c.height).data, bins = new Map();
+    for (let i = 0; i < d.length; i += 4) { const key = (d[i] >> 4) + ',' + (d[i + 1] >> 4) + ',' + (d[i + 2] >> 4); bins.set(key, (bins.get(key) || 0) + 1); }
+    const top = [...bins.entries()].sort((a, b) => b[1] - a[1]).map(([kk, n]) => ({ c: kk.split(',').map((v) => Number(v) * 16 + 8), n }));
+    const hex = (c3) => '#' + c3.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+    const lum = (c3) => c3[0] * 0.299 + c3[1] * 0.587 + c3[2] * 0.114, sat = (c3) => Math.max(...c3) - Math.min(...c3);
+    const bg = top[0].c, shade = (c3, f) => c3.map((v) => v * f);
+    const accent = (top.find((t) => sat(t.c) > 90 && Math.abs(lum(t.c) - lum(bg)) > 40 && t.n > top[0].n * 0.01) || { c: [245, 158, 11] }).c;
+    const lightBg = lum(bg) > 160;
+    return { bg: [hex(shade(bg, 1.18)), hex(bg), hex(shade(bg, 0.62))], ink: lightBg ? '#2b2210' : '#fff', stroke: lightBg ? '#fff' : hex(shade(bg, 0.32)),
+      accent: hex(accent), accInk: lum(accent) > 150 ? '#1f2937' : '#fff', pill: hex(shade(bg, 0.45)), pillInk: '#fff', face: 'gold' };
+  }
+
+  /* ---------- 🧠 learning (api clubFbStyleGet / clubFbStyleSave): what the owner chose last time for this kind of post —
+     Monday's market, the weekend, a holiday… — is offered the next time (saved on download / publish / the deals page) ---------- */
+  const kindOf = () => { const d = S.from ? new Date(S.from + 'T12:00:00').getDay() : -1; return S.theme === 'studio' ? 'studio:' + (d === 1 ? 'shuk' : d === 4 ? 'weekend' : 'other') : S.theme; };
+  const kindName = (k) => ({ 'studio:shuk': 'סופר שוק (יום שני)', 'studio:weekend': 'סוף שבוע (חמישי)', 'studio:other': 'קמפיין' }[k] || ((THEMES[k] || {}).name || k));
+  const snap = () => ({ theme: S.theme, studio: S.theme === 'studio' ? stu() : null, tag: S.tag, coverOn: S.coverOn, cutOn: S.cutOn !== false, covPos: S.covPos, title: S.title, open: S.open });
+  let styleMem = null;
+  async function learn(why) {
+    if (!API) return;
+    try { await API({ action: 'clubFbStyleSave', kind: kindOf(), style: snap(), why }); styleMem = null; } catch (_) { /* not critical */ }
+  }
+  async function suggestBar() {
+    const box = $('fbLearn'); if (!box || !API) return;
+    if (!styleMem) { const r = await API({ action: 'clubFbStyleGet' }).catch(() => null); styleMem = r && r.ok ? r.mem || {} : {}; }
+    const dow = S.from ? new Date(S.from + 'T12:00:00').getDay() : -1, k = dow === 1 ? 'studio:shuk' : dow === 4 ? 'studio:weekend' : null;
+    const m = styleMem[kindOf()] || (k && styleMem[k]) || null;
+    if (!m || !m.style || JSON.stringify(m.style) === JSON.stringify(snap())) { box.innerHTML = ''; return; }
+    const when = (() => { try { return new Date(m.at).toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit' }); } catch (_) { return ''; } })();
+    const desc = m.style.theme === 'studio' && m.style.studio ? '🎨 ' + (m.style.studio.text || '') + ' · ' + ((PALS[m.style.studio.pal] || {}).name || 'צבעים מתמונה') : (THEMES[m.style.theme] || {}).name || '';
+    box.innerHTML = '<div style="background:#ecfdf5;border:1px solid #86efac;border-radius:10px;padding:8px 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">💡 בפעם הקודמת (' + e(when) + ', ' + e(kindName(m.kind || kindOf())) + ') בחרת: <b>' + e(desc) + '</b>' +
+      (m.n > 1 ? ' <span class="note">(' + m.n + ' פעמים)</span>' : '') + ' <button class="btn primary" id="fbLearnGo">להחיל</button></div>';
+    $('fbLearnGo').addEventListener('click', () => { const st = m.style; Object.assign(S, { theme: THEMES[st.theme] ? st.theme : S.theme, studio: st.studio || S.studio, tag: st.tag, coverOn: st.coverOn, cutOn: st.cutOn, covPos: st.covPos || S.covPos, title: st.title || '', open: st.open || '' }); save(); draw(); });
+  }
+  /** the 🎨 panel of the free campaign: the header's style and words, the palette, colours from a picture */
+  function studioPanel() {
+    const st = stu();
+    return '<div style="margin-top:10px;padding:10px;border:1px dashed #93c5fd;border-radius:12px;background:#f8fbff"><b>🎨 קמפיין לפי ספר העיצוב</b>' +
+      '<div class="row" style="margin-top:6px"><label class="c">סגנון הכותרת<select id="stHead">' + Object.entries(HEADS).map(([k, v]) => '<option value="' + k + '"' + (k === st.head ? ' selected' : '') + '>' + e(v) + '</option>').join('') + '</select></label>' +
+      '<label class="c" style="flex:2 1 200px">מילות הכותרת<input type="text" id="stText" value="' + e(st.text) + '" placeholder="סופר שוק! / 10.90 / Happy New Sale!"></label>' +
+      (st.head === 'wordmark' ? '<label class="c">תווית מעל<input type="text" id="stPlate" value="' + e(st.plate) + '" placeholder="ריק — בלי תווית"></label>' : '') +
+      '<label class="c">צבעים<select id="stPal">' + Object.entries(PALS).map(([k, v]) => '<option value="' + k + '"' + (k === st.pal ? ' selected' : '') + '>' + e(v.name) + '</option>').join('') + (st.custom ? '<option value="custom"' + (st.pal === 'custom' ? ' selected' : '') + '>מהתמונה שהעליתי</option>' : '') + '</select></label>' +
+      '<label class="c">🖼 צבעים מפרסום קודם<input type="file" id="stFrom" accept="image/*"></label></div>' +
+      '<label style="display:flex;gap:6px;align-items:center;font-size:13px;margin-top:4px"><input type="checkbox" id="stFan"' + (st.fan !== false ? ' checked' : '') + '> מארז של 2–4 יחידות — להציג את המוצר כמספר היחידות</label>' +
+      '<div class="note">התגית (שורה 1) מופיעה מתחת לכותרת בתמונת הפתיחה. הכרטיסים נבנים לפי השלד הקבוע של סופרסטאר: כותרת משמאל, לוגו מימין, מוצר במרכז, שם ומחיר למטה.</div></div>';
+  }
+  function bindStudio() {
+    if (!$('stHead')) return;
+    const upd = (f, v, redraw) => { S.studio = Object.assign(stu(), { [f]: v }); save(); if (redraw) draw(); else reRenderSoon('all'); };
+    $('stHead').addEventListener('change', () => { const h = $('stHead').value, t = { wordmark: 'סופר שוק!', number: '10.90', phrase: 'Happy New Sale!' }[h]; const cur = stu(); S.studio = Object.assign(cur, { head: h, text: Object.values({ wordmark: 'סופר שוק!', number: '10.90', phrase: 'Happy New Sale!' }).includes(cur.text) || !cur.text ? t : cur.text }); save(); draw(); });
+    $('stText').addEventListener('input', () => upd('text', $('stText').value));
+    if ($('stPlate')) $('stPlate').addEventListener('input', () => upd('plate', $('stPlate').value));
+    $('stPal').addEventListener('change', () => upd('pal', $('stPal').value));
+    $('stFan').addEventListener('change', () => upd('fan', $('stFan').checked));
+    $('stFrom').addEventListener('change', (ev) => {
+      const f = ev.target.files[0]; if (!f) return; const u = URL.createObjectURL(f), im = new Image();
+      im.onload = () => { const pal = paletteFrom(im); URL.revokeObjectURL(u); S.studio = Object.assign(stu(), { custom: pal, pal: 'custom' }); save(); say('הצבעים נלקחו מהתמונה ✓'); draw(); };
+      im.onerror = () => say('לא תמונה', 'err'); im.src = u;
+    });
+  }
+
+  // 31/12/2026: the free campaign — drawn by the design book engine (above), not by a badge of its own
+  THEMES.studio = { name: 'קמפיין חופשי 🎨', icon: '🎨', bg: PALS.blue.bg, open: 'מבצעים חמים בסופר סטאר!', emo: '🔥🛒', tag: '', decor() {}, badge(g) { studioHead(g, stu(), palOf(stu()), 565, 18, 520, 270); } };
+
   /* ---------- the data: the site's catalog and promotions ---------- */
   let D = null, Dp = null;
   function data() {
@@ -613,6 +792,8 @@
   /** 05/12/2026: the deal's words — "2 ב-" (a unit only when it says something: 3 ק"ג ב-), one unit = the price alone; Arabic "2 بـ" */
   function deal(it, lang) {
     const ar = lang ? lang === 'ar' : it.lang === 'ar' || (!it.lang && isAr()), q = String(it.qty || '').trim(), u = String(it.unit || '').trim();
+    // 31/12/2026, the design book: every deal reads "qty · unit ב- · price" — also 1 and יח' ("1 ק״ג ב-", "6 יח׳ ב-")
+    if (S.theme === 'studio') { const un = u || "יח'"; return { q: q || '1', word: (ar ? UNIT_AR[un] || un : un) + ' ' + (ar ? 'بـ' : 'ב-') }; }
     const plain = !u || u === "יח'" || u === 'יח׳', uw = plain ? '' : (ar ? UNIT_AR[u] || u : u);
     if (q && q !== '1') return { q, word: (uw ? uw + ' ' : '') + (ar ? 'بـ' : 'ב-') };
     return { q: '', word: uw ? (ar ? 'لل' + uw : 'ל' + uw) : '' };
@@ -654,6 +835,7 @@
   }
   async function renderCard(it, cv) {
     cv.width = cv.height = W; const g = cv.getContext('2d'); const T = THEMES[S.theme] || THEMES.weekly;
+    if (S.theme === 'studio') return renderStudioCard(it, cv);
     // 06/12/2026 (the owner sent his own סופר שוק product image, כרוב לבן): the סופר שוק card is his design — its background,
     // the "סופר סטאר / סופר שוק!" title top left and the logo top right come from that file (fb-shuk-card.jpg, the product and
     // texts taken out); the name and the deal written in his fonts. A title typed by hand → the drawn design as before
@@ -686,7 +868,7 @@
     // the unit as in his design: narrowed like the digits, gershayim (ק״ג) and the words close together (ק״גב-)
     if (d.word) T.push({ t: d.word.replace(/"/g, '״').replace(/ /g, ' '), w: 400, p: 72, base: 1012, rtl: true, sq: true, gap: 12 });
     if (d.q) T.push({ t: d.q, w: 900, p: 143, base: 1014, sq: true, gap: 8 });
-    g.save(); g.fillStyle = '#fff'; g.shadowColor = 'rgba(0,20,80,.25)'; g.shadowBlur = 6; g.textAlign = 'left';
+    g.save(); g.fillStyle = INK; g.shadowColor = 'rgba(0,20,80,.25)'; g.shadowBlur = 6; g.textAlign = 'left';
     const wOf = (o) => { font(g, o.w, o.p); if (o.rtl) rtl(g); else ltr(g); return g.measureText(o.t).width * (o.sq ? SQ : 1); };
     let tot = 0; T.forEach((o) => { tot += wOf(o) + (o.gap || 0); });
     const k = Math.min(1, 560 / tot);
@@ -711,7 +893,7 @@
       for (let i = 1; i < w.length; i++) { const a = w.slice(0, i).join(' ').length, b = w.slice(i).join(' ').length; if (Math.abs(a - b) < diff) { diff = Math.abs(a - b); best = i; } }
       lines = [w.slice(0, best).join(' '), w.slice(best).join(' ')];
     }
-    g.save(); rtl(g); g.textAlign = 'right'; g.fillStyle = '#fff'; g.shadowColor = 'rgba(0,20,80,.25)'; g.shadowBlur = 6;
+    g.save(); rtl(g); g.textAlign = 'right'; g.fillStyle = INK; g.shadowColor = 'rgba(0,20,80,.25)'; g.shadowBlur = 6;
     const maxW = Math.max(260, W - 68 - (priceEnd || 0) - 40);
     let p = 61; font(g, 600, p);
     while (p > 30 && lines.some((s) => g.measureText(s).width > maxW)) { p -= 2; font(g, 600, p); }
@@ -725,6 +907,7 @@
     // the owner's own opening image is the whole opening, as designed; only its dates' corner is wiped and written again
     const mine = S.coverImg ? await loadImg(S.coverImg).catch(() => null) : null;
     if (mine) { coverFit(g, mine); if (S.covPos !== 'none') ownDates(g); return; }
+    if (S.theme === 'studio') return renderStudioCover(cv);
     // 06/12/2026 (the owner: "the סופר שוק template exactly as I sent"): the סופר שוק theme's opening IS the owner's image
     // (fb-shuk.jpg, from the 29/11 post) — on every computer and phone, and in the automatic run; only the date line is replaced
     if (S.theme === 'shuk') {
@@ -884,7 +1067,7 @@
   // 05/12/2026: coverOn — the opening image or not ("not every deal needs a headline"); title / capDates — typed by hand
   const S = Object.assign({ theme: 'weekly', from: isoToday(), to: isoToday(3), tag: null, open: '', cover: '', list: false, lines: '', items: [], coverOn: true, title: '', capDates: '', covPos: 'mid' }, (() => { try { const x = JSON.parse(ls.get('fbPostDraft') || '{}'); delete x.items; return x; } catch (_) { return {}; } })());
   S.coverImg = ls.get('fbCoverOwn') || '';   // 06/12/2026: the owner's own opening image, kept in this browser
-  const save = () => ls.set('fbPostDraft', JSON.stringify({ theme: S.theme, from: S.from, to: S.to, tag: S.tag, open: S.open, cover: S.cover, list: S.list, lines: S.lines, coverOn: S.coverOn, title: S.title, capDates: S.capDates, covPos: S.covPos, cutOn: S.cutOn !== false }));
+  const save = () => ls.set('fbPostDraft', JSON.stringify({ theme: S.theme, from: S.from, to: S.to, tag: S.tag, open: S.open, cover: S.cover, list: S.list, lines: S.lines, coverOn: S.coverOn, title: S.title, capDates: S.capDates, covPos: S.covPos, cutOn: S.cutOn !== false, studio: S.studio || null }));
   if (!THEMES[S.theme]) S.theme = 'weekly';
   if (S.tag == null) S.tag = THEMES[S.theme] ? THEMES[S.theme].tag : '';
   let root = null, capDirty = false;
@@ -919,6 +1102,7 @@
       '<div class="box"><h4>📘 פוסט לפייסבוק — באותו פורמט של הפוסטים בדף</h4><div class="note">בוחרים תקופה, רושמים את המוצרים (שם או קוד), והמערכת מושכת את המוצר, המחיר והתמונה ובונה את התמונות והטקסט. לפני ההורדה אפשר לתקן כל כרטיס.</div></div>' +
       (API ? '<div class="box" id="fbAuto"><h4>🤖 פרסום אוטומטי</h4><div class="note">טוען…</div></div>' : '') +
       '<div class="box"><h4>1. התקופה והתאריכים</h4><div class="fb-th">' + Object.keys(THEMES).map((k) => { const t = THEMES[k]; return '<button data-th="' + k + '" class="' + (k === S.theme ? 'on' : '') + '"><i style="background:radial-gradient(circle at 50% 40%,' + t.bg[0] + ',' + t.bg[2] + ')"></i>' + t.icon + ' ' + e(t.name) + '</button>'; }).join('') + '</div>' +
+      (S.theme === 'studio' ? studioPanel() : '') + '<div id="fbLearn" style="margin-top:8px"></div>' +
       (T.ar ? '<div class="note" style="margin-top:8px">🌙 תבנית בערבית: הכותרות, שמות המוצרים (מהאתר בערבית), המחיר והטקסט בערבית. אפשר לתקן כל שם בכרטיס.</div>' : '') +
       '<div class="row" style="margin-top:10px"><label class="c">מתאריך<input type="date" id="fbFrom" value="' + e(S.from) + '"></label><label class="c">עד תאריך<input type="date" id="fbTo" value="' + e(S.to) + '"></label>' +
       '<label class="c" style="flex:2 1 200px">כותרת (ידנית)<input type="text" id="fbTitle" value="' + e(S.title) + '" placeholder="ריק = הכותרת של התבנית"></label>' +
@@ -958,6 +1142,7 @@
       $('fbLines').value = S.lines = L.join('\n'); save();
       $('fbSt').textContent = L.length + ' מבצעים פעילים ברשימה — אפשר למחוק שורות ואז "משיכת המוצרים"';
     });
+    bindStudio(); suggestBar();
     if (S.items.length) drawOut();
     if (API) drawAuto();
   }
@@ -968,7 +1153,7 @@
     const r = saved || await API({ action: 'clubFbAutoGet' });
     if (!$('fbAuto')) return;
     if (!r || !r.ok) { box.innerHTML = '<h4>🤖 פרסום אוטומטי</h4><p class="bad">' + e((r && r.error) || 'שגיאה') + '</p>'; return; }
-    const c = r.cfg, opt = (v) => Object.keys(THEMES).map((k) => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + THEMES[k].icon + ' ' + e(THEMES[k].name) + '</option>').join('');
+    const c = r.cfg, opt = (v) => Object.keys(THEMES).filter((k) => k !== 'studio').map((k) => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + THEMES[k].icon + ' ' + e(THEMES[k].name) + '</option>').join('');
     const cov = (id, v) => '<label style="display:flex;gap:4px;align-items:center;font-size:13px;align-self:end;padding-bottom:6px"><input type="checkbox" id="' + id + '"' + (v !== false ? ' checked' : '') + '> תמונת פתיחה</label>';
     const when = (s) => { try { return new Date(s).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch (_) { return ''; } };
     box.innerHTML = '<h4>🤖 פרסום אוטומטי לדף הפייסבוק</h4>' +
@@ -1135,7 +1320,7 @@
       if (!r || !r.ok) throw new Error((r && r.error) || 'שגיאה');
       bar.style.width = '100%';
       res.innerHTML = '<b class="ok">✓ פורסם בדף ' + e(r.page) + '</b> — <a href="' + e(r.url) + '" target="_blank" rel="noopener">לצפייה בפוסט</a>';
-      say('הפוסט פורסם ✓');
+      say('הפוסט פורסם ✓'); learn('publish');
     } catch (x) { res.innerHTML = '<span class="bad">הפרסום נכשל: ' + e(x.message) + '</span>'; }
     fbBusy = false; if ($('fbPub')) $('fbPub').disabled = false;
   }
@@ -1155,7 +1340,7 @@
       res.textContent = 'מפרסם…';
       const x = await API({ action: 'clubMivPublish', shas }); if (!x || !x.ok) throw new Error((x && x.error) || 'שגיאה');
       res.innerHTML = '<b class="ok">✓ הדף עודכן (' + x.images + ' תמונות) — יופיע בתוך כדקה:</b> <a href="https://www.superstar-plus.co.il/mivtzaim" target="_blank" rel="noopener">לצפייה</a>';
-      say('דף המבצעים עודכן ✓');
+      say('דף המבצעים עודכן ✓'); learn('miv');
     } catch (err) { res.innerHTML = '<span class="bad">' + e(err.message) + '</span>'; }
     $('fbMiv').disabled = false;
   }
@@ -1387,6 +1572,7 @@
     try { await navigator.clipboard.writeText(t); say('הטקסט הועתק ✓'); return true; } catch (_) { $('fbCap').select(); try { document.execCommand('copy'); say('הטקסט הועתק ✓'); return true; } catch (__) { say('לא הצלחתי להעתיק — סמנו והעתיקו ידנית', 'err'); return false; } }
   }
   async function zip() {
+    learn('zip');
     $('fbProg').textContent = 'מכין…';
     try { await loadScript(JSZIP); } catch (_) { $('fbProg').textContent = ''; return say('לא הצלחתי לטעון את כלי ה-ZIP — בדקו חיבור', 'err'); }
     const F = await files(); if (!F) { $('fbProg').textContent = ''; return; }
