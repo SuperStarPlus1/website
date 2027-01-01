@@ -1193,7 +1193,7 @@
   // 05/12/2026: coverOn — the opening image or not ("not every deal needs a headline"); title / capDates — typed by hand
   const S = Object.assign({ theme: 'weekly', from: isoToday(), to: isoToday(3), tag: null, open: '', cover: '', list: false, lines: '', items: [], coverOn: true, title: '', capDates: '', covPos: 'mid' }, (() => { try { const x = JSON.parse(ls.get('fbPostDraft') || '{}'); delete x.items; return x; } catch (_) { return {}; } })());
   S.coverImg = ls.get('fbCoverOwn') || '';   // 06/12/2026: the owner's own opening image, kept in this browser
-  const save = () => ls.set('fbPostDraft', JSON.stringify({ theme: S.theme, from: S.from, to: S.to, tag: S.tag, open: S.open, cover: S.cover, list: S.list, lines: S.lines, coverOn: S.coverOn, title: S.title, capDates: S.capDates, covPos: S.covPos, cutOn: S.cutOn !== false, studio: S.studio || null, coverLib: S.coverLib || '' }));
+  const save = () => ls.set('fbPostDraft', JSON.stringify({ theme: S.theme, from: S.from, to: S.to, tag: S.tag, open: S.open, cover: S.cover, list: S.list, lines: S.lines, coverOn: S.coverOn, title: S.title, capDates: S.capDates, covPos: S.covPos, cutOn: S.cutOn !== false, studio: S.studio || null, coverLib: S.coverLib || '', pf: S.pf || '', pt: S.pt || '' }));
   if (!THEMES[S.theme]) S.theme = 'weekly';
   if (S.tag == null) S.tag = THEMES[S.theme] ? THEMES[S.theme].tag : '';
   let root = null, capDirty = false;
@@ -1243,7 +1243,11 @@
       '<details style="margin-top:6px"' + (S.lines ? ' open' : '') + '><summary style="cursor:pointer;font-weight:700;font-size:13.5px">📝 או רשימה שלמה בבת אחת</summary>' +
       '<div class="note" style="margin-top:6px">שורה לכל מוצר: ברקוד, 6 הספרות האחרונות, קוד מבצע עם # (למשל #7939377) או שם. מוצר במבצע מקבל את מחיר המבצע. אפשר לרשום מחיר בסוף השורה: <b>כרוב בלדי 3 ק"ג ב 10</b> · <b>טחינה אלהילאל 19.90 ₪</b></div>' +
       '<textarea id="fbLines" rows="8" style="margin-top:8px" placeholder="777004&#10;עגבניה 3 ק&quot;ג ב 10&#10;#7939377&#10;שמן חמניות אסלי">' + e(S.lines) + '</textarea>' +
-      '<div class="row" style="margin-top:8px"><button class="btn primary" id="fbGo">🔎 משיכת המוצרים ובניית התמונות</button><button class="btn" id="fbAll">⭐ כל המבצעים הפעילים</button><span class="note" id="fbSt"></span></div></details></div>' +
+      '<div class="row" style="margin-top:8px"><button class="btn primary" id="fbGo">🔎 משיכת המוצרים ובניית התמונות</button><button class="btn" id="fbAll">⭐ כל המבצעים הפעילים</button><span class="note" id="fbSt"></span></div></details>' +
+      // 01/01/2027 (the owner): pull the promotions by their start and end dates (also future ones, opened in Comax ahead)
+      '<div class="row" style="margin-top:8px;align-items:end;background:#f0f7ff;border:1px solid #cfe0f5;border-radius:10px;padding:8px"><b style="align-self:center">📅 מבצעים לפי תאריכים:</b>' +
+      '<label class="c">מתחיל ב-<input type="date" id="fbPF" value="' + e(S.pf || '') + '"></label><label class="c">נגמר ב-<input type="date" id="fbPT" value="' + e(S.pt || '') + '"></label>' +
+      '<button class="btn primary" id="fbByDate">📅 משיכה</button><div id="fbPairs" class="note" style="flex-basis:100%">טוען את התאריכים שיש עכשיו בקומקס…</div></div></div>' +
       '<div id="fbOut"></div>';
     root.querySelectorAll('[data-th]').forEach((b) => b.addEventListener('click', () => {
       const old = THEMES[S.theme]; S.theme = b.dataset.th;
@@ -1268,6 +1272,34 @@
       $('fbLines').value = S.lines = L.join('\n'); save();
       $('fbSt').textContent = L.length + ' מבצעים פעילים ברשימה — אפשר למחוק שורות ואז "משיכת המוצרים"';
     });
+    // 📅 by dates: an empty field = any date; both → the post's dates become these
+    const pairOf = (o) => [fromDmy(o.ValidFrom), fromDmy(o.Valid)];
+    const dayDm = (iso) => (iso ? DAYS[new Date(iso + 'T12:00:00').getDay()] + ' ' + dm(iso) : '?');
+    async function byDates(f, t) {
+      $('fbSt').textContent = 'טוען מבצעים…';
+      try { await data(); } catch (_) { $('fbSt').textContent = 'לא הצלחתי לטעון את המבצעים — בדקו חיבור'; return; }
+      const seen = new Set(), L = [];
+      D.promos.forEach((o) => { const [a, b] = pairOf(o); if ((f && a !== f) || (t && b !== t)) return; const k = o.PromoCode || o._bcs[0]; if (seen.has(k)) return; seen.add(k); L.push(o.PromoCode ? '#' + o.PromoCode : o._bcs[0]); });
+      S.pf = f; S.pt = t;
+      if (!L.length) { save(); $('fbSt').textContent = ''; pairs(); return say('אין מבצעים בתאריכים האלה — בחרו מהרשימה שמתחת', 'err'); }
+      if (L.length > 60) { L.length = 60; say('יש יותר מ-60 מבצעים — נלקחו 60 הראשונים', 'err'); }
+      if (f && t) { S.from = f; S.to = t; S.datesSet = true; $('fbFrom').value = f; $('fbTo').value = t; $('fbCover').placeholder = coverDates(); }
+      $('fbLines').value = S.lines = L.join('\n'); save(); $('fbLines').closest('details').open = true;
+      $('fbSt').textContent = L.length + ' מבצעים ' + (f ? 'מ-' + dm(f) + ' ' : '') + (t ? 'עד ' + dm(t) : '');
+      go();
+    }
+    async function pairs() {
+      const box = $('fbPairs'); if (!box) return;
+      try { await data(); } catch (_) { box.textContent = 'לא הצלחתי לטעון את המבצעים'; return; }
+      const m = new Map(), today = isoToday(), done = new Set();
+      D.promos.forEach((o) => { const [a, b] = pairOf(o); if (!a || !b || b < today) return; const k = a + '|' + b, c = (o.PromoCode || o._bcs[0]) + k; if (done.has(c)) return; done.add(c); m.set(k, (m.get(k) || 0) + 1); });
+      const list = [...m].sort((x, y) => (x[0] < y[0] ? 1 : -1)).slice(0, 16);   // the latest starts first
+      box.innerHTML = list.length ? 'התאריכים שיש עכשיו (לחיצה = משיכה):<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">' + list.map(([k, n]) => { const [a, b] = k.split('|');
+        return '<button type="button" class="btn" data-pair="' + k + '" style="padding:4px 8px;font-size:12.5px">' + e(dayDm(a) + ' – ' + dayDm(b)) + ' · ' + n + (a > today ? ' 🕒' : '') + '</button>'; }).join('') + '</div>' : 'אין מבצעים עם תאריכים';
+      box.querySelectorAll('[data-pair]').forEach((x) => x.addEventListener('click', () => { const [a, b] = x.dataset.pair.split('|'); $('fbPF').value = a; $('fbPT').value = b; byDates(a, b); }));
+    }
+    $('fbByDate').addEventListener('click', () => { const f = $('fbPF').value, t = $('fbPT').value; if (!f && !t) return say('בחרו תאריך התחלה, תאריך סיום או שניהם', 'err'); byDates(f, t); });
+    pairs();
     bindStudio(); suggestBar();
     if (S.items.length) drawOut();
     if (API) drawAuto();
@@ -1279,15 +1311,20 @@
     const r = saved || await API({ action: 'clubFbAutoGet' });
     if (!$('fbAuto')) return;
     if (!r || !r.ok) { box.innerHTML = '<h4>🤖 פרסום אוטומטי</h4><p class="bad">' + e((r && r.error) || 'שגיאה') + '</p>'; return; }
+    const covers = (await loadLib().catch(() => [])).filter((x) => !x.archived);
+    if (!$('fbAuto')) return;
+    const libSel = (id, v) => '<label class="c">🗂 פתיחה מהתיק<select id="' + id + '"><option value="">הפתיחה של התבנית</option>' +
+      covers.map((x) => '<option value="' + e(x.id) + '"' + (x.id === v ? ' selected' : '') + '>' + e(x.name) + (x.box ? '' : ' (בלי סימון תאריכים)') + '</option>').join('') +
+      (v && !covers.some((x) => x.id === v) ? '<option value="" selected>⚠ התמונה שנבחרה הועברה לארכיון — הפתיחה של התבנית</option>' : '') + '</select></label>';
     const c = r.cfg, opt = (v) => Object.keys(THEMES).filter((k) => k !== 'studio').map((k) => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + THEMES[k].icon + ' ' + e(THEMES[k].name) + '</option>').join('');
     const cov = (id, v) => '<label style="display:flex;gap:4px;align-items:center;font-size:13px;align-self:end;padding-bottom:6px"><input type="checkbox" id="' + id + '"' + (v !== false ? ' checked' : '') + '> תמונת פתיחה</label>';
     const when = (s) => { try { return new Date(s).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch (_) { return ''; } };
     box.innerHTML = '<h4>🤖 פרסום אוטומטי לדף הפייסבוק</h4>' +
       '<label style="display:flex;gap:8px;align-items:center;font-weight:800;font-size:15px"><input type="checkbox" id="faOn"' + (c.on ? ' checked' : '') + ' style="width:20px;height:20px"> מופעל — המערכת מפרסמת לבד, בלי אישור</label>' +
       '<div class="note" style="margin:4px 0 8px">כל מבצע חדש שנפתח בקומקס מתפרסם פעם אחת. <b>מבצע קצר</b> (עד 7 ימים): פוסט אחד לכל תאריך התחלה, מתוזמן ל-20:00 בערב שלפני (מבצע שמתחיל ביום שני מקבל את תבנית השוק, וכל השאר את תבנית סוף השבוע). <b>מבצע ארוך</b>: אחרי שהתחיל, פוסט אחד ביום עם עד 20 מבצעים. כשמחכים פחות מ-15, מחכים עד שהוותיק שבהם מחכה יומיים. מבצעים שכבר רצים ברגע ההפעלה לא מתפרסמים. מחשב הקופה הראשית צריך להיות דולק, כי הוא בודק כל חצי שעה ומכין את הפוסטים.</div>' +
-      '<div class="row"><label class="c">שוק (יום שני)<select id="faMT">' + opt(c.marketTheme) + '</select></label><label class="c">תגית<input type="text" id="faMTag" value="' + e(c.marketTag) + '"></label>' + cov('faMC', c.marketCover) +
-      '<label class="c">סוף שבוע (חמישי ואחר)<select id="faWT">' + opt(c.weekendTheme) + '</select></label><label class="c">תגית<input type="text" id="faWTag" value="' + e(c.weekendTag) + '"></label>' + cov('faWC', c.weekendCover) + '</div>' +
-      '<div class="row" style="margin-top:6px"><label class="c">מבצעים ארוכים<select id="faLT">' + opt(c.longTheme) + '</select></label><label class="c">תגית<input type="text" id="faLTag" value="' + e(c.longTag) + '"></label>' + cov('faLC', c.longCover) +
+      '<div class="row"><label class="c">שוק (יום שני)<select id="faMT">' + opt(c.marketTheme) + '</select></label><label class="c">תגית<input type="text" id="faMTag" value="' + e(c.marketTag) + '"></label>' + cov('faMC', c.marketCover) + libSel('faML', c.marketLib) +
+      '<label class="c">סוף שבוע (חמישי ואחר)<select id="faWT">' + opt(c.weekendTheme) + '</select></label><label class="c">תגית<input type="text" id="faWTag" value="' + e(c.weekendTag) + '"></label>' + cov('faWC', c.weekendCover) + libSel('faWL', c.weekendLib) + '</div>' +
+      '<div class="row" style="margin-top:6px"><label class="c">מבצעים ארוכים<select id="faLT">' + opt(c.longTheme) + '</select></label><label class="c">תגית<input type="text" id="faLTag" value="' + e(c.longTag) + '"></label>' + cov('faLC', c.longCover) + libSel('faLL', c.longLib) +
       '<label class="c">משעה<select id="faLH">' + Array.from({ length: 13 }, (_, i) => i + 8).map((h) => '<option' + (h === c.longHour ? ' selected' : '') + '>' + h + '</option>').join('') + '</select></label>' +
       '<button class="btn primary" id="faSave" style="align-self:end">💾 שמירה</button></div>' +
       (c.on ? '<div style="margin-top:10px"><b>ממתינים:</b> ' + (r.jobs.length ? '<ul style="margin:4px 0;padding-inline-start:18px">' + r.jobs.map((j) => '<li>' + (j.kind === 'short' ? '⏱ קצר · מתחיל ' + e(j.from.slice(8, 10) + '/' + j.from.slice(5, 7)) : '📅 ארוכים') + ' · ' + j.n + ' מבצעים · ' + (j.due ? '<b>עכשיו</b>' : e(j.when)) +
@@ -1300,7 +1337,8 @@
       if (on && !c.on && !confirm('להפעיל פרסום אוטומטי?\n\nמעכשיו כל מבצע חדש מקומקס יתפרסם לבד בדף הפייסבוק, בלי אישור נוסף.\nמבצעים שכבר רצים עכשיו לא יתפרסמו.')) return;
       $('faSave').disabled = true;
       const x = await API({ action: 'clubFbAutoSet', cfg: { on, marketTheme: $('faMT').value, marketTag: $('faMTag').value, weekendTheme: $('faWT').value, weekendTag: $('faWTag').value, longTheme: $('faLT').value, longTag: $('faLTag').value, longHour: Number($('faLH').value),
-        marketCover: $('faMC').checked, weekendCover: $('faWC').checked, longCover: $('faLC').checked } });
+        marketCover: $('faMC').checked, weekendCover: $('faWC').checked, longCover: $('faLC').checked,
+        marketLib: $('faML').value, weekendLib: $('faWL').value, longLib: $('faLL').value } });
       if (!x || !x.ok) { $('faSave').disabled = false; return say((x && x.error) || 'השמירה נכשלה', 'err'); }
       say(on ? 'הפרסום האוטומטי מופעל ✓' : 'נשמר ✓'); drawAuto();
     });
@@ -1733,7 +1771,9 @@
       try {
         const lng = job.kind === 'long';   // long deals: each card says until when; the opening says "new deals"
         const th = THEMES[job.theme] ? job.theme : 'weekly', ar = !!THEMES[th].ar;
-        Object.assign(S, { theme: th, tag: job.tag || '', title: '', capDates: '', open: lng ? (ar ? 'عروض جديدة في سوبر ستار!' : 'מבצעים חדשים בסופר סטאר!') : '', cover: lng ? (ar ? 'عروض جديدة' : 'מבצעים חדשים') : '', list: false, from: job.from, to: job.to, coverOn: job.cover !== false, coverLib: '' });   // the automatic run keeps its theme's opening
+        Object.assign(S, { theme: th, tag: job.tag || '', title: '', capDates: '', open: lng ? (ar ? 'عروض جديدة في سوبر ستار!' : 'מבצעים חדשים בסופר סטאר!') : '', cover: lng ? (ar ? 'عروض جديدة' : 'מבצעים חדשים') : '', list: false, from: job.from, to: job.to, coverOn: job.cover !== false, coverLib: '' });
+        // 01/01/2027: an opening chosen from the 🗂 design folder (the server sends the item) — else the theme's opening
+        if (job.lib && job.lib.path) { lib = [job.lib]; S.coverLib = job.lib.id; }
         S.items = job.rows.map((he) => {
           const o = Object.assign({}, he); let a = []; try { a = JSON.parse(o.AllBarcodes || '[]'); } catch (_) { a = []; }
           o._bcs = (a.length ? a : [o.Barcode]).map(String).filter(Boolean); o._keys = new Set(o._bcs.map(nb));
