@@ -1458,10 +1458,26 @@
     if (!fbInfo) { b.innerHTML = '<span class="note">בודק את החיבור לדף הפייסבוק…</span>'; return; }
     if (!fbInfo.connected) { b.innerHTML = '<div class="warn">דף הפייסבוק לא מחובר' + (fbInfo.err ? ' (' + e(fbInfo.err) + ')' : '') + '. החיבור הוא אותו חיבור של פרסום המשרות: במערכת הניהול ← ערוצי פרסום ← התחברות עם פייסבוק. עד אז אפשר להוריד ולפרסם ידנית.</div>'; return; }
     if (!fbInfo.consent) { b.innerHTML = '<div class="warn">צריך לאשר קודם את הרשאת הפרסום במערכת הניהול (ערוצי פרסום).</div>'; return; }
-    b.innerHTML = '<div class="row"><button class="btn primary" id="fbPub" style="font-size:16px;padding:10px 18px"' + (fbBusy ? ' disabled' : '') + '>📘 פרסום עכשיו בדף "' + e(fbInfo.page) + '"</button>' +
+    // 02/01/2027 (the owner): now or scheduled — the default time is 20:00 on the evening before the deals start
+    if (!S.pubAt || new Date(S.pubAt).getTime() < Date.now() + 11 * 60e3) S.pubAt = defPubAt();
+    b.innerHTML = '<div class="row" style="align-items:center;gap:12px"><label style="display:flex;gap:4px;align-items:center;font-weight:700"><input type="radio" name="fbWhen" value="now"' + (S.pubMode !== 'at' ? ' checked' : '') + '> עכשיו</label>' +
+      '<label style="display:flex;gap:4px;align-items:center;font-weight:700"><input type="radio" name="fbWhen" value="at"' + (S.pubMode === 'at' ? ' checked' : '') + '> 🕒 לתזמן ל-</label>' +
+      '<input type="datetime-local" id="fbPubAt" value="' + e(S.pubAt) + '"' + (S.pubMode === 'at' ? '' : ' disabled') + '></div>' +
+      '<div class="row" style="margin-top:6px"><button class="btn primary" id="fbPub" style="font-size:16px;padding:10px 18px"' + (fbBusy ? ' disabled' : '') + '></button>' +
       '<span class="note">דרך החיבור המאושר של מערכת הגיוס · ' + nImg() + ' תמונות + הטקסט שבתיבה</span></div><div id="fbPubRes" class="note" style="margin-top:6px"></div>';
+    const lbl = () => { $('fbPub').textContent = S.pubMode === 'at' ? '🕒 תזמון בדף "' + fbInfo.page + '" ל-' + whenTxt(S.pubAt) : '📘 פרסום עכשיו בדף "' + fbInfo.page + '"'; };
+    b.querySelectorAll('[name=fbWhen]').forEach((r) => r.addEventListener('change', () => { S.pubMode = r.value; $('fbPubAt').disabled = r.value !== 'at'; lbl(); }));
+    $('fbPubAt').addEventListener('input', () => { S.pubAt = $('fbPubAt').value; lbl(); });
+    lbl();
     $('fbPub').addEventListener('click', publishFb);
   }
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const localDT = (d) => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + 'T' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  function defPubAt() {   // 20:00 on the evening before the deals start; if that passed — in an hour, on the round hour
+    if (S.from) { const d = new Date(S.from + 'T20:00:00'); d.setDate(d.getDate() - 1); if (d.getTime() > Date.now() + 15 * 60e3) return localDT(d); }
+    const d = new Date(Date.now() + 90 * 60e3); d.setMinutes(0, 0, 0); return localDT(d);
+  }
+  const whenTxt = (v) => { const d = new Date(v); return isNaN(d) ? '?' : DAYS[d.getDay()] + ' ' + pad2(d.getDate()) + '/' + pad2(d.getMonth() + 1) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
   async function publishFb() {
     if (fbBusy) return;
     const n = nImg(), max = fbInfo.max || 40;
@@ -1471,7 +1487,10 @@
     const text = $('fbCap').value.trim(); if (!text) return say('הטקסט ריק', 'err');
     const fut = S.items.filter((i) => i.future && !i.over);
     if (fut.length && !confirm('שימו לב: ' + fut.length + ' מוצרים בפוסט הם מבצע עתידי שעוד לא פעיל בקופה (מתחיל ' + dm(fut[0].from) + ').\nלקוח שיגיע לפני כן לא יקבל את המחיר. להמשיך?')) return;
-    if (!confirm('לפרסם עכשיו בדף הפייסבוק "' + fbInfo.page + '"?\n\n' + n + ' תמונות והטקסט שבתיבה.\nהפוסט יופיע מיד לכל העוקבים.')) return;
+    const sched = S.pubMode === 'at', atMs = sched ? new Date(S.pubAt).getTime() : 0;
+    if (sched && (isNaN(atMs) || atMs < Date.now() + 10 * 60e3 || atMs > Date.now() + 30 * 864e5)) return say('אפשר לתזמן רק בין 10 דקות ל-30 יום קדימה', 'err');
+    if (!confirm(sched ? 'לתזמן פוסט בדף הפייסבוק "' + fbInfo.page + '" ל-' + whenTxt(S.pubAt) + '?\n\n' + n + ' תמונות והטקסט שבתיבה.\nפייסבוק יפרסם אותו לבד בשעה הזו. אפשר לשנות או לבטל אותו ב-Meta Business Suite ← תוכן ← מתוזמנים.'
+      : 'לפרסם עכשיו בדף הפייסבוק "' + fbInfo.page + '"?\n\n' + n + ' תמונות והטקסט שבתיבה.\nהפוסט יופיע מיד לכל העוקבים.')) return;
     fbBusy = true; $('fbPub').disabled = true; $('fbBarW').style.display = ''; const res = $('fbPubRes'), bar = $('fbBar');
     try {
       res.textContent = 'מכין את התמונות…'; await renderAll();
@@ -1483,11 +1502,12 @@
         ids.push(r.id);
       }
       res.textContent = 'מפרסם את הפוסט…';
-      const r = await API({ action: 'clubFbPublish', ids, text, confirm: true });
+      const r = await API({ action: 'clubFbPublish', ids, text, confirm: true, at: sched ? Math.floor(atMs / 1000) : 0 });
       if (!r || !r.ok) throw new Error((r && r.error) || 'שגיאה');
       bar.style.width = '100%';
-      res.innerHTML = '<b class="ok">✓ פורסם בדף ' + e(r.page) + '</b> — <a href="' + e(r.url) + '" target="_blank" rel="noopener">לצפייה בפוסט</a>';
-      say('הפוסט פורסם ✓'); learn('publish');
+      if (r.scheduled) { res.innerHTML = '<b class="ok">🕒 תוזמן בדף ' + e(r.page) + ' ל-' + e(whenTxt(S.pubAt)) + '</b> — פייסבוק יפרסם לבד. לשינוי או ביטול: Meta Business Suite ← תוכן ← מתוזמנים.'; say('הפוסט תוזמן ✓'); }
+      else { res.innerHTML = '<b class="ok">✓ פורסם בדף ' + e(r.page) + '</b> — <a href="' + e(r.url) + '" target="_blank" rel="noopener">לצפייה בפוסט</a>'; say('הפוסט פורסם ✓'); }
+      learn('publish');
     } catch (x) { res.innerHTML = '<span class="bad">הפרסום נכשל: ' + e(x.message) + '</span>'; }
     fbBusy = false; if ($('fbPub')) $('fbPub').disabled = false;
   }
