@@ -427,7 +427,7 @@
      Monday's market, the weekend, a holiday… — is offered the next time (saved on download / publish / the deals page) ---------- */
   const kindOf = () => { const d = S.from ? new Date(S.from + 'T12:00:00').getDay() : -1; return S.theme === 'studio' ? 'studio:' + (d === 1 ? 'shuk' : d === 4 ? 'weekend' : 'other') : S.theme; };
   const kindName = (k) => ({ 'studio:shuk': 'סופר שוק (יום שני)', 'studio:weekend': 'סוף שבוע (חמישי)', 'studio:other': 'קמפיין' }[k] || ((THEMES[k] || {}).name || k));
-  const snap = () => ({ theme: S.theme, studio: S.theme === 'studio' ? stu() : null, tag: S.tag, coverOn: S.coverOn, cutOn: S.cutOn !== false, covPos: S.covPos, title: S.title, open: S.open });
+  const snap = () => ({ theme: S.theme, studio: S.theme === 'studio' ? stu() : null, tag: S.tag, coverOn: S.coverOn, cutOn: S.cutOn !== false, covPos: S.covPos, coverLib: S.coverLib || '', title: S.title, open: S.open });
   let styleMem = null;
   async function learn(why) {
     if (!API) return;
@@ -443,7 +443,7 @@
     const desc = m.style.theme === 'studio' && m.style.studio ? '🎨 ' + (m.style.studio.text || '') + ' · ' + ((PALS[m.style.studio.pal] || {}).name || 'צבעים מתמונה') : (THEMES[m.style.theme] || {}).name || '';
     box.innerHTML = '<div style="background:#ecfdf5;border:1px solid #86efac;border-radius:10px;padding:8px 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">💡 בפעם הקודמת (' + e(when) + ', ' + e(kindName(m.kind || kindOf())) + ') בחרת: <b>' + e(desc) + '</b>' +
       (m.n > 1 ? ' <span class="note">(' + m.n + ' פעמים)</span>' : '') + ' <button class="btn primary" id="fbLearnGo">להחיל</button></div>';
-    $('fbLearnGo').addEventListener('click', () => { const st = m.style; Object.assign(S, { theme: THEMES[st.theme] ? st.theme : S.theme, studio: st.studio || S.studio, tag: st.tag, coverOn: st.coverOn, cutOn: st.cutOn, covPos: st.covPos || S.covPos, title: st.title || '', open: st.open || '' }); save(); draw(); });
+    $('fbLearnGo').addEventListener('click', () => { const st = m.style; Object.assign(S, { theme: THEMES[st.theme] ? st.theme : S.theme, studio: st.studio || S.studio, tag: st.tag, coverOn: st.coverOn, cutOn: st.cutOn, covPos: st.covPos || S.covPos, coverLib: st.coverLib !== undefined ? st.coverLib : S.coverLib, title: st.title || '', open: st.open || '' }); save(); draw(); });
   }
   /** the 🎨 panel of the free campaign: the header's style and words, the palette, colours from a picture */
   function studioPanel() {
@@ -901,10 +901,136 @@
     lines.forEach((s, i) => g.fillText(s, W - 68, ys[i]));
     g.restore();
   }
+  /* ---------- 🗂 the design folder of opening images (31/12/2026, api/club-covers.ts) ----------
+     the owner: "תמונת הפתיחה … ייחודית ולא בנויה על המוצרים … תשמור אותם בתיק עיצוב ורק תאפשר עריכה" — the opening he
+     designed is kept whole; a post only wipes the old dates in the box he marked once on that image and writes the new ones */
+  const DESIGN_SB = 'https://otjhhljgdevazanrretx.supabase.co/storage/v1/object/public/design/';
+  const KIND_NAMES = { shuk: 'סופר שוק', weekend: 'סוף שבוע', holiday: 'חגים', other: 'אחר' };
+  let lib = null;
+  async function loadLib(force) {
+    if (!API) return [];
+    if (!lib || force) { const r = await API({ action: 'clubCoverList' }).catch(() => null); lib = r && r.ok ? r.items || [] : (lib || []); }
+    return lib;
+  }
+  const libItem = () => (S.coverLib && lib ? lib.find((x) => x.id === S.coverLib) : null);
+  const libUrl = (it) => DESIGN_SB + it.path;
+  // the dates written in the marked box: one line ("שני 28/12 - רביעי 30/12") or two (the days, then the dates)
+  function libDates(g, it, force) {
+    const [bx, by, bw, bh] = it.box;
+    const typed = String(S.cover || '').trim();
+    if (!force && !typed && !(S.from && S.to)) return;
+    const from = bx < 60 ? 'right' : bx + bw > W - 60 ? 'left' : 'both';
+    wipe(g, bx, by, bw, bh, from, Math.max(4, Math.min(14, Math.round(bh / 6))), from === 'both');
+    g.save(); g.fillStyle = it.color || '#fff'; g.textBaseline = 'middle'; g.textAlign = 'center';
+    g.shadowColor = 'rgba(0,20,80,.45)'; g.shadowBlur = 8; g.shadowOffsetX = 2; g.shadowOffsetY = 3;
+    const cx = bx + bw / 2, fit = (t, px) => { font(g, 700, px); while (px > 18 && g.measureText(t).width > bw - 20) { px -= 2; font(g, 700, px); } return px; };
+    const a = S.from || '', b = S.to || '';
+    if (it.lines === 2 && !typed) {
+      const l1 = dayOf(a) + ' - ' + dayOf(b), l2 = dm(b) + ' - ' + dm(a), px = Math.round(bh * 0.36);
+      rtl(g); fit(l1, px); g.fillText(l1, cx, by + bh * 0.3);
+      ltr(g); fit(l2, px); g.fillText(l2, cx, by + bh * 0.74);
+    } else {
+      const t = typed || (dayOf(a) + ' ' + dm(a) + ' - ' + dayOf(b) + ' ' + dm(b));
+      rtl(g); fit(t, Math.round(bh * 0.62)); g.fillText(t, cx, by + bh / 2 + 2);
+    }
+    g.restore();
+  }
+  const ovl = (html) => {
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:14px';
+    ov.innerHTML = '<div style="background:#fff;border-radius:14px;max-width:860px;width:100%;max-height:94vh;overflow:auto;padding:16px;direction:rtl">' + html + '</div>';
+    document.body.appendChild(ov); return ov;
+  };
+  // the folder: pick an opening, add one, move one to the archive (never deleted)
+  async function openLib() {
+    let kind = (S.from && new Date(S.from + 'T12:00:00').getDay() === 1) ? 'shuk' : 'all', arch = false;
+    const ov = ovl('<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h4 style="margin:0">🗂 תיק עיצוב — תמונות פתיחה</h4><button class="btn" data-x>סגירה</button></div>' +
+      '<div class="note">בוחרים תמונה. התמונה נשארת כמו שעיצבת אותה — רק התאריכים מתעדכנים במקום שסימנת עליה.</div>' +
+      '<div class="row" style="margin:8px 0;flex-wrap:wrap;gap:6px" data-tabs></div>' +
+      '<div data-grid style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px"></div>' +
+      '<div style="border-top:1px solid #e5e7eb;margin-top:12px;padding-top:10px"><b>➕ הוספה לתיק</b><div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px">' +
+      '<input type="text" data-nm placeholder="שם (למשל: סופר שוק — כחול)" style="flex:1;min-width:180px"><select data-kd>' + Object.keys(KIND_NAMES).map((k) => '<option value="' + k + '">' + KIND_NAMES[k] + '</option>').join('') + '</select>' +
+      '<label class="btn" style="cursor:pointer">🖼 בחירת קובץ<input type="file" accept="image/*" data-file hidden></label></div><div class="note" data-st></div></div>');
+    const close = () => ov.remove(); ov.querySelector('[data-x]').addEventListener('click', close);
+    const st = (t) => { ov.querySelector('[data-st]').innerHTML = t; };
+    const paint = async () => {
+      const items = await loadLib();
+      const tabs = [['all', 'הכול'], ...Object.entries(KIND_NAMES)];
+      ov.querySelector('[data-tabs]').innerHTML = tabs.map(([k, n]) => '<button class="btn' + (k === kind && !arch ? ' primary' : '') + '" data-k="' + k + '">' + n + ' (' + items.filter((x) => !x.archived && (k === 'all' || x.kind === k)).length + ')</button>').join('') +
+        '<button class="btn' + (arch ? ' primary' : '') + '" data-arch>🗄 ארכיון (' + items.filter((x) => x.archived).length + ')</button>';
+      const list = items.filter((x) => (arch ? x.archived : !x.archived && (kind === 'all' || x.kind === kind)));
+      ov.querySelector('[data-grid]').innerHTML = list.length ? list.map((x) => '<div style="border:2px solid ' + (x.id === S.coverLib ? '#0A6CF0' : '#e5e7eb') + ';border-radius:10px;padding:6px;text-align:center">' +
+        '<img src="' + e(libUrl(x)) + '" loading="lazy" data-pick="' + e(x.id) + '" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;cursor:pointer">' +
+        '<div style="font-size:12.5px;font-weight:700;margin-top:4px">' + e(x.name) + '</div><div class="note" style="font-size:11.5px">' + e(KIND_NAMES[x.kind] || '') + (x.box ? '' : ' · ⚠ עוד לא סומן מקום התאריכים') + '</div>' +
+        '<button class="btn" data-ar="' + e(x.id) + '" style="padding:2px 8px;font-size:11.5px;margin-top:4px">' + (x.archived ? '↩ החזרה' : '🗄 לארכיון') + '</button></div>').join('') : '<div class="note">אין כאן תמונות.</div>';
+      ov.querySelectorAll('[data-k]').forEach((b) => b.addEventListener('click', () => { kind = b.dataset.k; arch = false; paint(); }));
+      ov.querySelector('[data-arch]').addEventListener('click', () => { arch = true; paint(); });
+      ov.querySelectorAll('[data-pick]').forEach((im) => im.addEventListener('click', () => {
+        const it = lib.find((x) => x.id === im.dataset.pick); if (!it || it.archived) return;
+        S.coverLib = it.id; S.coverOn = true; save(); close(); drawOut();
+        if (!it.box) markDates(it);
+      }));
+      ov.querySelectorAll('[data-ar]').forEach((b) => b.addEventListener('click', async () => {
+        const it = lib.find((x) => x.id === b.dataset.ar); if (!it) return;
+        const r = await API({ action: 'clubCoverEdit', id: it.id, archived: !it.archived }).catch(() => null);
+        if (r && r.ok) { Object.assign(it, r.item); if (it.archived && S.coverLib === it.id) { S.coverLib = ''; save(); drawOut(); } paint(); } else st('<span class="bad">לא נשמר</span>');
+      }));
+    };
+    ov.querySelector('[data-file]').addEventListener('change', async (ev) => {
+      const f = ev.target.files[0]; if (!f) return; st('מעלה לתיק…');
+      try {
+        const url = URL.createObjectURL(f), img = await loadImg(url);
+        const c = document.createElement('canvas'); c.width = c.height = W; coverFit(c.getContext('2d'), img); URL.revokeObjectURL(url);
+        const data = c.toDataURL('image/jpeg', 0.9).split(',')[1];
+        const r = await API({ action: 'clubCoverAdd', name: ov.querySelector('[data-nm]').value, kind: ov.querySelector('[data-kd]').value, data });
+        if (!r || !r.ok) throw new Error((r && r.error) || 'שגיאה');
+        lib.unshift(r.item); st('✓ נוסף לתיק'); kind = r.item.kind; arch = false; paint();
+      } catch (err) { st('<span class="bad">לא נוסף: ' + e(err.message || '') + '</span>'); }
+    });
+    paint();
+  }
+  // ✏ marking, once per image, where the old dates are — a box drawn with the finger or the mouse; seen at once with the new dates
+  async function markDates(it) {
+    let box = it.box ? it.box.slice() : null, lines = it.lines || 1, color = it.color || '#ffffff', drag = null;
+    const ov = ovl('<h4 style="margin:0 0 6px">✏ מקום התאריכים — ' + e(it.name) + '</h4>' +
+      '<div class="note">מסמנים מלבן (גוררים עם האצבע או העכבר) על התאריכים הישנים שבתמונה. רואים מיד איך ייראו התאריכים החדשים. מסמנים פעם אחת — זה נשמר בתיק לכל הפוסטים.</div>' +
+      '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:8px"><canvas data-cv style="width:min(520px,86vw);aspect-ratio:1;border-radius:8px;touch-action:none;cursor:crosshair;border:1px solid #e5e7eb"></canvas>' +
+      '<div style="flex:1;min-width:200px"><label class="c">כמה שורות<select data-ln><option value="1">שורה אחת: "שני 28/12 - רביעי 30/12"</option><option value="2">שתי שורות: הימים, ומתחת התאריכים</option></select></label>' +
+      '<label class="c" style="margin-top:6px">צבע התאריכים<select data-co><option value="#ffffff">לבן</option><option value="#ffd400">צהוב</option><option value="#0b2a6b">כחול כהה</option><option value="#111111">שחור</option></select></label>' +
+      '<label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" data-pv checked> לראות את התוצאה</label>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn primary" data-sv>💾 שמירה בתיק</button><button class="btn" data-x>ביטול</button></div><div class="note" data-st style="margin-top:6px"></div></div></div>');
+    const cv = ov.querySelector('[data-cv]'); cv.width = cv.height = W; const g = cv.getContext('2d');
+    ov.querySelector('[data-ln]').value = String(lines); ov.querySelector('[data-co]').value = color;
+    const img = await loadImg(libUrl(it)).catch(() => null);
+    const paint = () => {
+      g.clearRect(0, 0, W, W); if (img) coverFit(g, img);
+      if (!box) return;
+      if (ov.querySelector('[data-pv]').checked && !drag) libDates(g, { ...it, box, lines, color }, true);
+      else { g.save(); g.strokeStyle = '#ff2d55'; g.lineWidth = 5; g.setLineDash([16, 10]); g.strokeRect(box[0], box[1], box[2], box[3]); g.restore(); }
+    };
+    const at = (ev) => { const r = cv.getBoundingClientRect(); return [Math.max(0, Math.min(W, (ev.clientX - r.left) * W / r.width)), Math.max(0, Math.min(W, (ev.clientY - r.top) * W / r.height))]; };
+    cv.addEventListener('pointerdown', (ev) => { drag = at(ev); cv.setPointerCapture(ev.pointerId); });
+    cv.addEventListener('pointermove', (ev) => { if (!drag) return; const p = at(ev); box = [Math.min(drag[0], p[0]), Math.min(drag[1], p[1]), Math.abs(p[0] - drag[0]), Math.abs(p[1] - drag[1])].map(Math.round); paint(); });
+    cv.addEventListener('pointerup', () => { drag = null; if (box && (box[2] < 20 || box[3] < 20)) box = null; paint(); });
+    ov.querySelector('[data-ln]').addEventListener('change', (ev) => { lines = Number(ev.target.value); paint(); });
+    ov.querySelector('[data-co]').addEventListener('change', (ev) => { color = ev.target.value; paint(); });
+    ov.querySelector('[data-pv]').addEventListener('change', paint);
+    ov.querySelector('[data-x]').addEventListener('click', () => ov.remove());
+    ov.querySelector('[data-sv]').addEventListener('click', async () => {
+      const st = ov.querySelector('[data-st]');
+      if (!box) { st.innerHTML = '<span class="bad">קודם מסמנים מלבן על התאריכים</span>'; return; }
+      const r = await API({ action: 'clubCoverEdit', id: it.id, box, lines, color }).catch(() => null);
+      if (!r || !r.ok) { st.innerHTML = '<span class="bad">לא נשמר: ' + e((r && r.error) || '') + '</span>'; return; }
+      Object.assign(it, r.item); ov.remove(); reRenderSoon('cover'); drawOut();
+    });
+    paint();
+  }
   async function renderCover(cv) {
     cv.width = cv.height = W; const g = cv.getContext('2d'); const T = THEMES[S.theme] || THEMES.weekly;
     // 06/12/2026 (the owner: "take my existing concept — a post I published on the page — only let the dates be updated"):
     // the owner's own opening image is the whole opening, as designed; only its dates' corner is wiped and written again
+    // 31/12/2026: an opening from 🗂 the design folder — whole, as designed; only its dates
+    if (S.coverLib) { await loadLib(); const it = libItem(); const im = it && await loadImg(libUrl(it)).catch(() => null); if (im) { coverFit(g, im); if (it.box) libDates(g, it); return; } }
     const mine = S.coverImg ? await loadImg(S.coverImg).catch(() => null) : null;
     if (mine) { coverFit(g, mine); if (S.covPos !== 'none') ownDates(g); return; }
     if (S.theme === 'studio') return renderStudioCover(cv);
@@ -1067,7 +1193,7 @@
   // 05/12/2026: coverOn — the opening image or not ("not every deal needs a headline"); title / capDates — typed by hand
   const S = Object.assign({ theme: 'weekly', from: isoToday(), to: isoToday(3), tag: null, open: '', cover: '', list: false, lines: '', items: [], coverOn: true, title: '', capDates: '', covPos: 'mid' }, (() => { try { const x = JSON.parse(ls.get('fbPostDraft') || '{}'); delete x.items; return x; } catch (_) { return {}; } })());
   S.coverImg = ls.get('fbCoverOwn') || '';   // 06/12/2026: the owner's own opening image, kept in this browser
-  const save = () => ls.set('fbPostDraft', JSON.stringify({ theme: S.theme, from: S.from, to: S.to, tag: S.tag, open: S.open, cover: S.cover, list: S.list, lines: S.lines, coverOn: S.coverOn, title: S.title, capDates: S.capDates, covPos: S.covPos, cutOn: S.cutOn !== false, studio: S.studio || null }));
+  const save = () => ls.set('fbPostDraft', JSON.stringify({ theme: S.theme, from: S.from, to: S.to, tag: S.tag, open: S.open, cover: S.cover, list: S.list, lines: S.lines, coverOn: S.coverOn, title: S.title, capDates: S.capDates, covPos: S.covPos, cutOn: S.cutOn !== false, studio: S.studio || null, coverLib: S.coverLib || '' }));
   if (!THEMES[S.theme]) S.theme = 'weekly';
   if (S.tag == null) S.tag = THEMES[S.theme] ? THEMES[S.theme].tag : '';
   let root = null, capDirty = false;
@@ -1242,7 +1368,7 @@
       '<label style="display:flex;gap:6px;align-items:center;font-weight:800;margin-top:6px"><input type="checkbox" id="fbCovOn"' + (S.coverOn !== false ? ' checked' : '') + '> עם תמונת פתיחה (כותרת ותאריכים) — בלי סימון, הפוסט הוא רק המוצרים</label>' +
       '<label style="display:flex;gap:6px;align-items:center;font-weight:700;margin-top:4px"><input type="checkbox" id="fbCutAll"' + (S.cutOn !== false ? ' checked' : '') + '> ✂ רקע שקוף בכל התמונות (בלי סימון — התמונה שלמה על כרטיס לבן). אפשר גם לכל מוצר בנפרד — בודקים בתמונה שהמוצר שלם</label>' +
       '<div class="fb-grid" style="margin-top:8px"><div class="fb-it fb-cov"' + (S.coverOn !== false ? '' : ' style="opacity:.35"') + '><canvas id="fbCv"></canvas><div style="font-weight:800;margin-top:6px">' + (S.coverOn !== false ? '⭐ תמונת פתיחה' : '⭐ תמונת פתיחה — לא בפוסט') + '</div>' +
-      '<div class="acts"><label class="btn" style="cursor:pointer">🖼 תמונת קונספט משלי<input type="file" accept="image/*" id="fbCovImg" hidden></label>' + (S.coverImg ? '<button class="btn" id="fbCovImgX">↺ הציור של התבנית</button>' : '') + '</div>' +
+      '<div class="acts">' + (API ? '<button class="btn" id="fbLib">🗂 תיק עיצוב</button>' : '') + (S.coverLib ? '<button class="btn" id="fbLibMark">✏ מקום התאריכים</button><button class="btn" id="fbLibX">✕ בלי תיק</button>' : '') + '<label class="btn" style="cursor:pointer">🖼 תמונת קונספט משלי<input type="file" accept="image/*" id="fbCovImg" hidden></label>' + (S.coverImg ? '<button class="btn" id="fbCovImgX">↺ הציור של התבנית</button>' : '') + '</div>' +
         (S.coverImg ? '<label class="c" style="margin-top:6px;font-size:13px">התאריכים על התמונה שלי<select id="fbCovPos"><option value="mid"' + (!['bl', 'br', 'none'].includes(S.covPos) ? ' selected' : '') + '>שורה אחת מתחת לכותרת (כמו בסופר שוק)</option><option value="bl"' + (S.covPos === 'bl' ? ' selected' : '') + '>בפינה השמאלית למטה (כמו בחג המולד)</option><option value="br"' + (S.covPos === 'br' ? ' selected' : '') + '>בפינה הימנית למטה</option><option value="none"' + (S.covPos === 'none' ? ' selected' : '') + '>בלי לגעת בתאריכים</option></select></label>' +
           '<div class="note" style="margin-top:4px">' + (S.ownNote || 'התמונה שלך נשמרת ומשמשת בכל פוסט. רק התאריכים מתעדכנים לפי "מתאריך / עד תאריך" (או לפי מה שנכתב ב"התאריכים בתמונת הפתיחה").') + '</div>' : '') + '</div>' +
       S.items.map((it, i) => itemHtml(it, i)).join('') + '</div></div>' +
@@ -1266,6 +1392,9 @@
       drawOut();
     });
     if ($('fbCovImgX')) $('fbCovImgX').addEventListener('click', () => { if (!confirm('לחזור לציור של התבנית? התמונה שלך תימחק מהדפדפן הזה.')) return; S.coverImg = ''; S.ownNote = ''; try { localStorage.removeItem('fbCoverOwn'); } catch (_) {} drawOut(); });
+    if ($('fbLib')) $('fbLib').addEventListener('click', openLib);
+    if ($('fbLibMark')) $('fbLibMark').addEventListener('click', async () => { await loadLib(); const it = libItem(); if (it) markDates(it); });
+    if ($('fbLibX')) $('fbLibX').addEventListener('click', () => { S.coverLib = ''; save(); drawOut(); });
     if ($('fbCovPos')) $('fbCovPos').addEventListener('change', () => { S.covPos = $('fbCovPos').value; save(); reRenderSoon('cover'); });
     $('fbList').addEventListener('change', () => { S.list = $('fbList').checked; save(); if (!capDirty) $('fbCap').value = caption(); });
     $('fbCap').value = caption();
@@ -1604,7 +1733,7 @@
       try {
         const lng = job.kind === 'long';   // long deals: each card says until when; the opening says "new deals"
         const th = THEMES[job.theme] ? job.theme : 'weekly', ar = !!THEMES[th].ar;
-        Object.assign(S, { theme: th, tag: job.tag || '', title: '', capDates: '', open: lng ? (ar ? 'عروض جديدة في سوبر ستار!' : 'מבצעים חדשים בסופר סטאר!') : '', cover: lng ? (ar ? 'عروض جديدة' : 'מבצעים חדשים') : '', list: false, from: job.from, to: job.to, coverOn: job.cover !== false });
+        Object.assign(S, { theme: th, tag: job.tag || '', title: '', capDates: '', open: lng ? (ar ? 'عروض جديدة في سوبر ستار!' : 'מבצעים חדשים בסופר סטאר!') : '', cover: lng ? (ar ? 'عروض جديدة' : 'מבצעים חדשים') : '', list: false, from: job.from, to: job.to, coverOn: job.cover !== false, coverLib: '' });   // the automatic run keeps its theme's opening
         S.items = job.rows.map((he) => {
           const o = Object.assign({}, he); let a = []; try { a = JSON.parse(o.AllBarcodes || '[]'); } catch (_) { a = []; }
           o._bcs = (a.length ? a : [o.Barcode]).map(String).filter(Boolean); o._keys = new Set(o._bcs.map(nb));
